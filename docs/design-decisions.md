@@ -1,0 +1,102 @@
+# Design Decisions
+
+Architecture Decision Records for MemForge. Each record states the problem, the choice, alternatives considered, and consequences.
+
+Status values: Proposed, Accepted, Superseded.
+
+---
+
+## ADR-001: Concurrency model
+
+Status: Proposed (awaiting user confirmation)
+
+**Problem.** The server must handle many clients while keeping shared data correct.
+
+**Decision.** Start with thread-per-client using Java 21 virtual threads and blocking I/O. Every command runs through one serialized command executor, so commands are atomic and the data needs no per-key locks. At M7, add an NIO `Selector` event-loop server behind the same executor and benchmark both.
+
+**Alternatives.**
+- Thread-per-client with fine-grained locking: more parallelism, but harder to reason about and easy to get wrong.
+- Event loop from the start: matches Redis, but partial-read handling adds difficulty before the protocol is understood.
+- NIO I/O threads plus one executor thread: reasonable middle ground, kept as a possible later variant.
+
+**Consequences.** Single-writer execution caps command throughput at one core, as in Redis. In return, atomicity of single commands, `MULTI/EXEC`, and AOF ordering come for free.
+
+---
+
+## ADR-002: Incremental RESP decoder
+
+Status: Proposed
+
+**Problem.** TCP is a byte stream. A request may arrive in pieces, or several may arrive together.
+
+**Decision.** The decoder reads from a buffer and returns either a complete frame or "need more bytes", without consuming partial data.
+
+**Alternatives.** Blocking reads that wait for a whole frame: simpler, but ties the decoder to the blocking model and blocks the later event-loop design.
+
+**Consequences.** Slightly more code. The decoder works unchanged in both concurrency models and is easy to unit test with split input.
+
+---
+
+## ADR-003: Binary-safe keys and values
+
+Status: Proposed
+
+**Problem.** Redis keys and values are arbitrary bytes, not text.
+
+**Decision.** Use `byte[]` wrapped in a `Bytes` class that defines `equals`, `hashCode`, and a defensive-copy policy. Convert to `String` only where a command needs text, such as command names.
+
+**Alternatives.** Use `String`: simpler, but corrupts non-UTF-8 data and has charset pitfalls.
+
+**Consequences.** More wrapper code. Correct behavior for binary data.
+
+---
+
+## ADR-004: Sealed value types
+
+Status: Proposed
+
+**Problem.** A key holds one of several value types, and commands must reject the wrong type with `WRONGTYPE`.
+
+**Decision.** A sealed interface `RedisValue` permitting `StringValue`, `ListValue`, `HashValue`, `SetValue`. Commands use pattern matching to check the type.
+
+**Alternatives.** Store `Object` and cast: unchecked and error-prone.
+
+**Consequences.** The compiler checks that all types are handled. Adding a type means updating the sealed hierarchy.
+
+---
+
+## ADR-005: Expiration strategy
+
+Status: Proposed
+
+**Problem.** Expired keys must stop being visible and must eventually free memory.
+
+**Decision.** Lazy expiry on access plus a periodic active sweep that samples keys with a TTL. Time comes from an injected `Clock`.
+
+**Alternatives.** Per-key timers: costly with many keys. Sweep only: expired keys stay visible between sweeps.
+
+**Consequences.** Visibility is exact because of the lazy check. Memory is reclaimed over time by the sweep. Tests are deterministic with a fake clock.
+
+---
+
+## ADR-006: AOF design
+
+Status: Proposed
+
+**Problem.** In-memory data is lost on restart.
+
+**Decision.** After a mutation succeeds, append its RESP form to the AOF. On startup, replay the file through the normal command dispatcher. Offer `fsync` policies `always`, `everysec`, `no`. Log relative TTLs as absolute timestamps. Tolerate a truncated final record on replay.
+
+**Alternatives.** Snapshot only: simpler, but loses data since the last snapshot. A custom binary log: smaller, but replay needs separate code. Both snapshot and rewrite are explored at M9.
+
+**Consequences.** Replay reuses the command code path. The log grows without bound until a rewrite is implemented.
+
+---
+
+## ADR-007: No third-party dependencies in core
+
+Status: Proposed
+
+**Decision.** The server uses only the JDK. JUnit 5 is used for tests. A Redis client library may be added as a test-only dependency if the user agrees.
+
+**Consequences.** More code to write, which supports the learning goal.
