@@ -262,6 +262,21 @@ class TcpServerTest {
         }
     }
 
+    @Test
+    void collectionsOverTheWire() throws IOException {
+        try (RespTestClient client = connect()) {
+            assertEquals(new dev.memforge.protocol.RespValue.IntegerValue(3), client.call("RPUSH", "l", "a", "b", "c"));
+            assertEquals(
+                    new dev.memforge.protocol.RespValue.ArrayValue(List.of(BulkString.of("b"), BulkString.of("c"))),
+                    client.call("LRANGE", "l", "1", "-1"));
+            assertEquals(new SimpleString("list"), client.call("TYPE", "l"));
+
+            ErrorMessage error = assertInstanceOf(ErrorMessage.class, client.call("GET", "l"));
+            assertTrue(error.message().startsWith("WRONGTYPE"), error.message());
+            assertEquals(new SimpleString("PONG"), client.call("PING")); // connection survives
+        }
+    }
+
     // ---- QUIT and the session ----
 
     @Test

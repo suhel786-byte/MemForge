@@ -3,6 +3,7 @@ package dev.memforge.command;
 import dev.memforge.protocol.RespValue;
 import dev.memforge.protocol.RespValue.ArrayValue;
 import dev.memforge.protocol.RespValue.BulkString;
+import dev.memforge.store.WrongTypeException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -12,8 +13,9 @@ import java.util.Optional;
  * Validates a request and routes it to the matching {@link Command}.
  *
  * <p>Steps: the request must be a non-empty array of bulk strings, the command must exist, and the
- * number of words must satisfy the command's arity. Exceptions thrown by a command are not caught
- * here. The server turns them into an error reply.
+ * number of words must satisfy the command's arity. A {@link WrongTypeException} becomes a
+ * {@code WRONGTYPE} reply. Other exceptions thrown by a command are not caught here. The server
+ * turns them into an error reply.
  */
 public final class CommandDispatcher implements RequestHandler {
 
@@ -40,7 +42,11 @@ public final class CommandDispatcher implements RequestHandler {
         if (!arityMatches(command.arity(), words.size())) {
             return CommandErrors.wrongArity(command.name());
         }
-        return command.execute(session, words.subList(1, words.size()));
+        try {
+            return command.execute(session, words.subList(1, words.size()));
+        } catch (WrongTypeException e) {
+            return CommandErrors.wrongType();
+        }
     }
 
     /** Returns the words of the request, or null if it is not a non-empty array of bulk strings. */

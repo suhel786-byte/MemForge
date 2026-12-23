@@ -3,8 +3,12 @@ package dev.memforge.store;
 /**
  * A value stored under a key.
  *
- * <p>Commands must handle this type with an exhaustive {@code switch}, not {@code instanceof}.
- * When a new value type is added, the compiler then reports every command that still needs to
- * decide what to do with it (usually: reply {@code WRONGTYPE}).
+ * <p>Collection values ({@link ListValue}, {@link HashValue}, {@link SetValue}) are mutable and, like
+ * {@link Database}, must only be used from the command thread.
+ *
+ * <p>Commands should read values with {@link Database#get(Bytes, Class)}. A key holding a different
+ * type is then rejected with {@code WRONGTYPE} by default, including types added later. Code that
+ * must name every type, such as {@code TYPE}, uses an exhaustive {@code switch}, so the compiler
+ * reports it when a type is added.
  */
-public sealed interface RedisValue permits StringValue {}
+public sealed interface RedisValue permits StringValue, ListValue, HashValue, SetValue {}

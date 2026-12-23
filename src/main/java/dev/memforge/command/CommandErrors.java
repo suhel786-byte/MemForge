@@ -19,6 +19,14 @@ public final class CommandErrors {
         return new ErrorMessage("ERR unknown command '" + printable(rawName) + "'");
     }
 
+    public static ErrorMessage wrongType() {
+        return new ErrorMessage("WRONGTYPE Operation against a key holding the wrong kind of value");
+    }
+
+    public static ErrorMessage mustBePositive() {
+        return new ErrorMessage("ERR value is out of range, must be positive");
+    }
+
     public static ErrorMessage syntaxError() {
         return new ErrorMessage("ERR syntax error");
     }

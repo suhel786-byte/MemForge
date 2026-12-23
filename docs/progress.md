@@ -10,7 +10,7 @@ MemForge: a Redis-compatible in-memory database server in Java 21, built milesto
 
 ## Current status
 
-Phase: M1 to M4 complete. M5 is next.
+Phase: M1 to M5 complete. M6 is next.
 
 | Milestone | Scope | Status |
 |---|---|---|
@@ -19,14 +19,36 @@ Phase: M1 to M4 complete. M5 is next.
 | M2 | RESP protocol | Done |
 | M3 | Command pipeline | Done |
 | M4 | Storage engine and strings | Done |
-| M5 | Lists, hashes, sets | Next |
-| M6 | TTL and expiration | Planned |
+| M5 | Lists, hashes, sets | Done |
+| M6 | TTL and expiration | Next |
 | M7 | Concurrency (event loop) | Planned |
 | M8 | AOF persistence | Planned |
 | M9 | Recovery and snapshots | Planned |
 | M10 | Transactions | Planned |
 | M11 | Replication | Planned |
 | M12 | Benchmarking | Planned |
+
+## Completion
+
+Weighted by expected effort, not by milestone count. The weights are my estimate and can be adjusted. A milestone counts only when it is finished and tested. Partial work counts as 0 until then.
+
+| Milestone | Weight | Done |
+|---|---|---|
+| M1 TCP server | 4 | 4 |
+| M2 RESP protocol | 8 | 8 |
+| M3 Command pipeline | 5 | 5 |
+| M4 Storage and strings | 10 | 10 |
+| M5 Lists, hashes, sets | 10 | 10 |
+| M6 TTL and expiration | 7 | 0 |
+| M7 Concurrency (event loop) | 12 | 0 |
+| M8 AOF persistence | 9 | 0 |
+| M9 Recovery and snapshots | 9 | 0 |
+| M10 Transactions | 6 | 0 |
+| M11 Replication | 9 | 0 |
+| M12 Benchmarking | 11 | 0 |
+| **Total** | **100** | **37** |
+
+Overall: **37%** (M1 to M5 done; M5 is committed in the commit that follows this edit).
 
 ## Done
 
@@ -63,9 +85,17 @@ Phase: M1 to M4 complete. M5 is next.
   - `store/Bytes` (immutable, content equality, `wrap` vs `copyOf`), `RedisValue` (sealed), `StringValue`, `Database` (plain `HashMap`, single-thread use only), `GlobPattern` (`*`, `?`, `[a-z]`, `[^x]`, `\` escapes, no exponential backtracking).
   - `command/CommandExecutor`: runs every request on one `memforge-commands` thread. Wraps the dispatcher as a `RequestHandler`, so `TcpServer` did not change. `Main` wires `Database` to dispatcher to executor to server.
   - Commands: `SET` (`NX`, `XX`), `GET`, `DEL`, `EXISTS`, `INCR`, `DECR`, `APPEND`, `STRLEN`, `KEYS`, `DBSIZE`, `FLUSHALL [ASYNC|SYNC]`. Each takes the `Database` in its constructor.
-  - Commands switch exhaustively over the sealed `RedisValue`. When M5 adds a type, the compiler lists every command that needs a `WRONGTYPE` decision.
+  - (Design changed in M5, see below: commands now read values through a typed `Database.get(key, Type.class)` instead of switching over `RedisValue`.)
   - `INCR`/`DECR` accept only canonical 64-bit integers (no `+5`, `007`, `-0`, spaces) and report overflow. `APPEND` refuses results over 512 MB.
   - Verification: 152 tests pass, repeated 3 times. Mutation check: with the executor bypassed, 20 clients doing 100 `INCR` each ended at 1237 instead of 2000 and 5 tests failed, so the tests do detect lost updates. `nc` check over the network matched expectations.
+
+- M5:
+  - `store/`: `ListValue` (`ArrayDeque`, Redis index rules in `range`), `HashValue` (`LinkedHashMap`), `SetValue` (`LinkedHashSet`), `WrongTypeException`. `RedisValue` now permits four types.
+  - `Database.get(key, Type.class)`: returns the value, null if missing, or throws `WrongTypeException`. `CommandDispatcher` turns that into `WRONGTYPE ...`. A key holding any other type is rejected by default, including types added later. This replaced the plan to switch exhaustively in every command. The exhaustive switch remains in `TYPE`, which must name every type.
+  - Commands: `LPUSH`, `RPUSH`, `LPOP`/`RPOP` (with optional count), `LLEN`, `LRANGE`, `HSET` (multiple pairs), `HGET`, `HDEL`, `HGETALL` (flat array, insertion order), `HLEN`, `HEXISTS`, `SADD`, `SREM`, `SISMEMBER`, `SMEMBERS`, `SCARD`, `TYPE`.
+  - Grouped as `ListCommands`, `HashCommands`, `SetCommands` using a small `SimpleCommand` (name, arity, method). Earlier commands remain one class each.
+  - A collection that becomes empty deletes its key. Existing commands (`GET`, `INCR`, `APPEND`, `STRLEN`) now reject collections with `WRONGTYPE`. `SET` still overwrites any type.
+  - Verification: 200 tests pass, repeated 3 times. `WrongTypeTest` runs all 22 typed commands against the 3 wrong types (66 cases) and checks that no state changed. Mutation check: removing the empty-list cleanup made 2 tests fail. `nc` check over the network matched expectations.
 
 ## How to build and run
 
@@ -77,20 +107,22 @@ java -cp target/classes dev.memforge.server.Main   # run on port 6380
 echo hello | nc -q1 localhost 6380                 # try it
 ```
 
-## Next up: M5, lists, hashes, sets
+## Next up: M6, TTL and expiration
 
 Steps:
-1. Add `ListValue`, `HashValue`, `SetValue` to the sealed `RedisValue`. The compiler will then flag every existing command. Decide for each one (mostly `WRONGTYPE`).
-2. Choose the backing structures (for example `ArrayDeque` or a linked structure for lists, `HashMap` for hashes, `HashSet` for sets) and note the complexity of each operation.
-3. Add `WRONGTYPE` to `CommandErrors`.
-4. Commands: `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LLEN`, `LRANGE`, `HSET`, `HGET`, `HDEL`, `HGETALL`, `HLEN`, `HEXISTS`, `SADD`, `SREM`, `SISMEMBER`, `SMEMBERS`, `SCARD`.
-5. Delete the key when a collection becomes empty (Redis behavior).
-6. Add `TYPE`, which is small and makes the type visible to clients.
-7. Tests: every command, `WRONGTYPE` across all type pairs, empty-collection cleanup, index edge cases for `LRANGE`.
+1. Introduce an injected `Clock` (ADR-005) so tests control time.
+2. Store an expiry time per key (absolute milliseconds) next to the value, in `Database`.
+3. Lazy expiry: every read and write treats an expired key as missing and deletes it. Decide how `contains`, `size`, `keys` and `get` behave.
+4. Active expiry: a periodic sweep that samples keys with a TTL and deletes expired ones. It must run on the command thread, because only that thread may touch `Database`.
+5. Commands: `EXPIRE`, `PEXPIRE`, `TTL`, `PTTL`, `PERSIST`, and `SET ... EX/PX`.
+6. A plain `SET` clears an existing TTL, as in Redis. Check what other commands do to a TTL.
+7. Tests with a fake clock for every command, plus a sweeper test showing that unread keys are removed.
 
-Known limitations carried forward: `SET` does not accept `EX`/`PX` yet (M6), `KEYS` blocks all clients while it scans, `APPEND` copies the whole string each time, `COMMAND` returns an empty array, inline commands are rejected, and `redis-cli` is not installed here.
+Open question for M6: how the sweeper gets onto the command thread. `CommandExecutor` needs a way to run internal tasks, not only client requests.
 
-Exit criteria: see [plan.md](plan.md) M5.
+Known limitations carried forward: `KEYS` blocks all clients while it scans, `APPEND` copies the whole string each time, `COMMAND` returns an empty array, inline commands are rejected, and `redis-cli` is not installed here.
+
+Exit criteria: see [plan.md](plan.md) M6.
 
 ## Decisions
 
@@ -101,6 +133,7 @@ Confirmed by the user on 2026-12-21: base package `dev.memforge`, default port 6
 | Date | Entry |
 |---|---|
 | 2026-12-21 | Architecture discussed. Plan and progress documents created. |
+| 2026-12-21 | M5 finished: lists, hashes, sets, TYPE, typed lookup with WRONGTYPE. 200 tests pass. |
 | 2026-12-21 | M4 finished: storage, 11 commands, single command executor. 152 tests pass. |
 | 2026-12-21 | M3 finished: dispatcher, registry, sessions, QUIT. 98 tests pass. |
 | 2026-12-21 | M2 finished: codec wired into `TcpServer`, 78 tests pass. |

@@ -27,6 +27,9 @@ class CommandDispatcherTest {
             // at least 2 words: NAME a [more...]
             .register(new StubCommand("ATLEAST", -2, (s, args) -> record(args)))
             .register(new StubCommand("Mixed", 1, (s, args) -> new SimpleString("mixed")))
+            .register(new StubCommand("WRONG", 1, (s, args) -> {
+                throw new dev.memforge.store.WrongTypeException();
+            }))
             .register(new StubCommand("BOOM", 1, (s, args) -> {
                 throw new IllegalStateException("bug");
             })));
@@ -129,5 +132,12 @@ class CommandDispatcherTest {
     void commandExceptionsPropagateToTheCaller() {
         // The server, not the dispatcher, converts them to "-ERR internal error".
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> run("BOOM"));
+    }
+
+    @Test
+    void wrongTypeExceptionBecomesAWrongTypeReply() {
+        assertEquals(
+                "WRONGTYPE Operation against a key holding the wrong kind of value",
+                errorText(run("WRONG")));
     }
 }

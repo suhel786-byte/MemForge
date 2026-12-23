@@ -52,9 +52,7 @@ public final class IncrementCommand extends AbstractCommand {
 
     /** The key's integer value (0 if missing), or empty if the stored string is not an integer. */
     private OptionalLong currentValue(Bytes key) {
-        return switch (database.get(key)) {
-            case null -> OptionalLong.of(0);
-            case StringValue string -> IntegerText.parse(string.value());
-        };
+        StringValue string = database.get(key, StringValue.class);
+        return string == null ? OptionalLong.of(0) : IntegerText.parse(string.value());
     }
 }

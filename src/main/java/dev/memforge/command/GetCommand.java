@@ -19,9 +19,7 @@ public final class GetCommand extends AbstractCommand {
 
     @Override
     public RespValue execute(ClientSession session, List<BulkString> args) {
-        return switch (database.get(bytes(args.get(0)))) {
-            case null -> Null.INSTANCE;
-            case StringValue string -> new BulkString(string.value().toByteArray());
-        };
+        StringValue string = database.get(bytes(args.get(0)), StringValue.class);
+        return string == null ? Null.INSTANCE : new BulkString(string.value().toByteArray());
     }
 }

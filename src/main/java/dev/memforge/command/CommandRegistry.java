@@ -18,7 +18,7 @@ public final class CommandRegistry {
 
     /** A registry containing every command the server currently implements. */
     public static CommandRegistry withDefaultCommands(Database database) {
-        return new CommandRegistry()
+        CommandRegistry registry = new CommandRegistry()
                 .register(new PingCommand())
                 .register(new EchoCommand())
                 .register(new CommandCommand())
@@ -33,7 +33,12 @@ public final class CommandRegistry {
                 .register(new StrlenCommand(database))
                 .register(new KeysCommand(database))
                 .register(new DbsizeCommand(database))
-                .register(new FlushallCommand(database));
+                .register(new FlushallCommand(database))
+                .register(new TypeCommand(database));
+        new ListCommands(database).registerWith(registry);
+        new HashCommands(database).registerWith(registry);
+        new SetCommands(database).registerWith(registry);
+        return registry;
     }
 
     /** @throws IllegalArgumentException if the name is taken or the arity is zero */

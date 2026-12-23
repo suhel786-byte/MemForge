@@ -19,10 +19,7 @@ public final class StrlenCommand extends AbstractCommand {
 
     @Override
     public RespValue execute(ClientSession session, List<BulkString> args) {
-        long length = switch (database.get(bytes(args.get(0)))) {
-            case null -> 0;
-            case StringValue string -> string.value().length();
-        };
-        return new IntegerValue(length);
+        StringValue string = database.get(bytes(args.get(0)), StringValue.class);
+        return new IntegerValue(string == null ? 0 : string.value().length());
     }
 }

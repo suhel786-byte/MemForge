@@ -21,6 +21,23 @@ public final class Database {
         return entries.get(key);
     }
 
+    /**
+     * Returns the value as the requested type.
+     *
+     * @return the value, or null if the key does not exist
+     * @throws WrongTypeException if the key holds a different type
+     */
+    public <T extends RedisValue> T get(Bytes key, Class<T> type) {
+        RedisValue value = entries.get(key);
+        if (value == null) {
+            return null;
+        }
+        if (!type.isInstance(value)) {
+            throw new WrongTypeException();
+        }
+        return type.cast(value);
+    }
+
     public void put(Bytes key, RedisValue value) {
         entries.put(Objects.requireNonNull(key), Objects.requireNonNull(value));
     }

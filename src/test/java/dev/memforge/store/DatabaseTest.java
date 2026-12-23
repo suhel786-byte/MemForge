@@ -3,6 +3,8 @@ package dev.memforge.store;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -65,5 +67,27 @@ class DatabaseTest {
         var snapshot = db.keys();
         db.put(b("b"), new StringValue(b("2")));
         assertEquals(1, snapshot.size());
+    }
+
+    @Test
+    void typedGet() {
+        StringValue string = new StringValue(b("v"));
+        ListValue list = new ListValue();
+        db.put(b("s"), string);
+        db.put(b("l"), list);
+
+        assertNull(db.get(b("missing"), StringValue.class));
+        assertSame(string, db.get(b("s"), StringValue.class));
+        assertSame(list, db.get(b("l"), ListValue.class));
+    }
+
+    @Test
+    void typedGetThrowsOnTheWrongType() {
+        db.put(b("s"), new StringValue(b("v")));
+        db.put(b("l"), new ListValue());
+        assertThrows(WrongTypeException.class, () -> db.get(b("s"), ListValue.class));
+        assertThrows(WrongTypeException.class, () -> db.get(b("l"), StringValue.class));
+        assertThrows(WrongTypeException.class, () -> db.get(b("l"), HashValue.class));
+        assertThrows(WrongTypeException.class, () -> db.get(b("l"), SetValue.class));
     }
 }

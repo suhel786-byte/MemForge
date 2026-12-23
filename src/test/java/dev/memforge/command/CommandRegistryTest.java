@@ -46,7 +46,10 @@ class CommandRegistryTest {
         CommandRegistry registry = CommandRegistry.withDefaultCommands(new Database());
         String[] names = {
             "PING", "ECHO", "COMMAND", "QUIT", "SET", "GET", "DEL", "EXISTS", "INCR", "DECR",
-            "APPEND", "STRLEN", "KEYS", "DBSIZE", "FLUSHALL"
+            "APPEND", "STRLEN", "KEYS", "DBSIZE", "FLUSHALL", "TYPE",
+            "LPUSH", "RPUSH", "LPOP", "RPOP", "LLEN", "LRANGE",
+            "HSET", "HGET", "HDEL", "HGETALL", "HLEN", "HEXISTS",
+            "SADD", "SREM", "SISMEMBER", "SMEMBERS", "SCARD"
         };
         for (String name : names) {
             assertTrue(registry.lookup(name).isPresent(), name);

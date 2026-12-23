@@ -51,17 +51,19 @@ Status: Accepted
 
 ---
 
-## ADR-004: Sealed value types
+## ADR-004: Sealed value types and typed lookup
 
 Status: Accepted
 
 **Problem.** A key holds one of several value types, and commands must reject the wrong type with `WRONGTYPE`.
 
-**Decision.** A sealed interface `RedisValue` permitting `StringValue`, `ListValue`, `HashValue`, `SetValue`. Commands use pattern matching to check the type.
+**Decision.** A sealed interface `RedisValue` permits `StringValue`, `ListValue`, `HashValue`, `SetValue`. Commands read values with `Database.get(key, Type.class)`, which returns null for a missing key and throws `WrongTypeException` for any other type. The dispatcher converts that exception into the `WRONGTYPE` reply. Only code that must name every type, such as `TYPE`, uses an exhaustive `switch`.
 
-**Alternatives.** Store `Object` and cast: unchecked and error-prone.
+**Alternatives.**
+- Store `Object` and cast: unchecked and error-prone.
+- An exhaustive `switch` in every command (the first plan, in M4): the compiler flags each command when a type is added, but every command repeats the same `WRONGTYPE` cases, and a mistake in one of them is easy to make.
 
-**Consequences.** The compiler checks that all types are handled. Adding a type means updating the sealed hierarchy.
+**Consequences.** A command written before a type existed rejects that type by default, which is the safe outcome. The compiler no longer lists the commands to review when a type is added, so each new type needs tests that run every typed command against it. `WrongTypeTest` does this. The exception carries no stack trace, since it is a normal client error.
 
 ---
 

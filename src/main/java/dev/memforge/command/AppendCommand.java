@@ -28,10 +28,8 @@ public final class AppendCommand extends AbstractCommand {
         Bytes key = bytes(args.get(0));
         Bytes tail = bytes(args.get(1));
 
-        Bytes existing = switch (database.get(key)) {
-            case null -> Bytes.EMPTY;
-            case StringValue string -> string.value();
-        };
+        StringValue current = database.get(key, StringValue.class);
+        Bytes existing = current == null ? Bytes.EMPTY : current.value();
         long newLength = (long) existing.length() + tail.length();
         if (newLength > MAX_STRING_LENGTH) {
             return CommandErrors.stringTooLarge();
