@@ -1,5 +1,6 @@
 package dev.memforge.command;
 
+import dev.memforge.store.Database;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -16,13 +17,23 @@ public final class CommandRegistry {
     private final Map<String, Command> commands = new HashMap<>();
 
     /** A registry containing every command the server currently implements. */
-    public static CommandRegistry withDefaultCommands() {
-        CommandRegistry registry = new CommandRegistry();
-        registry.register(new PingCommand());
-        registry.register(new EchoCommand());
-        registry.register(new CommandCommand());
-        registry.register(new QuitCommand());
-        return registry;
+    public static CommandRegistry withDefaultCommands(Database database) {
+        return new CommandRegistry()
+                .register(new PingCommand())
+                .register(new EchoCommand())
+                .register(new CommandCommand())
+                .register(new QuitCommand())
+                .register(new SetCommand(database))
+                .register(new GetCommand(database))
+                .register(new DelCommand(database))
+                .register(new ExistsCommand(database))
+                .register(IncrementCommand.incr(database))
+                .register(IncrementCommand.decr(database))
+                .register(new AppendCommand(database))
+                .register(new StrlenCommand(database))
+                .register(new KeysCommand(database))
+                .register(new DbsizeCommand(database))
+                .register(new FlushallCommand(database));
     }
 
     /** @throws IllegalArgumentException if the name is taken or the arity is zero */

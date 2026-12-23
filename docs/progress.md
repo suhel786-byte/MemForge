@@ -10,7 +10,7 @@ MemForge: a Redis-compatible in-memory database server in Java 21, built milesto
 
 ## Current status
 
-Phase: M1 to M3 complete. M4 is next.
+Phase: M1 to M4 complete. M5 is next.
 
 | Milestone | Scope | Status |
 |---|---|---|
@@ -18,8 +18,8 @@ Phase: M1 to M3 complete. M4 is next.
 | M1 | TCP server foundations | Done |
 | M2 | RESP protocol | Done |
 | M3 | Command pipeline | Done |
-| M4 | Storage engine and strings | Next |
-| M5 | Lists, hashes, sets | Planned |
+| M4 | Storage engine and strings | Done |
+| M5 | Lists, hashes, sets | Next |
 | M6 | TTL and expiration | Planned |
 | M7 | Concurrency (event loop) | Planned |
 | M8 | AOF persistence | Planned |
@@ -59,6 +59,14 @@ Phase: M1 to M3 complete. M4 is next.
   - `PingEchoHandler` removed.
   - 98 tests pass, repeated 3 times. `nc` check: `PING, QUIT, PING` returned `+PONG`, `+OK`, then closed.
 
+- M4:
+  - `store/Bytes` (immutable, content equality, `wrap` vs `copyOf`), `RedisValue` (sealed), `StringValue`, `Database` (plain `HashMap`, single-thread use only), `GlobPattern` (`*`, `?`, `[a-z]`, `[^x]`, `\` escapes, no exponential backtracking).
+  - `command/CommandExecutor`: runs every request on one `memforge-commands` thread. Wraps the dispatcher as a `RequestHandler`, so `TcpServer` did not change. `Main` wires `Database` to dispatcher to executor to server.
+  - Commands: `SET` (`NX`, `XX`), `GET`, `DEL`, `EXISTS`, `INCR`, `DECR`, `APPEND`, `STRLEN`, `KEYS`, `DBSIZE`, `FLUSHALL [ASYNC|SYNC]`. Each takes the `Database` in its constructor.
+  - Commands switch exhaustively over the sealed `RedisValue`. When M5 adds a type, the compiler lists every command that needs a `WRONGTYPE` decision.
+  - `INCR`/`DECR` accept only canonical 64-bit integers (no `+5`, `007`, `-0`, spaces) and report overflow. `APPEND` refuses results over 512 MB.
+  - Verification: 152 tests pass, repeated 3 times. Mutation check: with the executor bypassed, 20 clients doing 100 `INCR` each ended at 1237 instead of 2000 and 5 tests failed, so the tests do detect lost updates. `nc` check over the network matched expectations.
+
 ## How to build and run
 
 Maven is installed locally at `~/tools/apache-maven-3.9.9/bin/mvn` (not on PATH).
@@ -69,31 +77,31 @@ java -cp target/classes dev.memforge.server.Main   # run on port 6380
 echo hello | nc -q1 localhost 6380                 # try it
 ```
 
-## Next up: M4, storage engine and strings
+## Next up: M5, lists, hashes, sets
 
 Steps:
-1. `Bytes`: binary-safe key wrapper with `equals` and `hashCode` (ADR-003).
-2. `RedisValue` sealed interface and `StringValue` (ADR-004).
-3. `Database`: key to value map with get, put, delete, exists, size, clear.
-4. Decide how commands reach the `Database` (constructor injection into each command).
-5. Commands: `SET` (`NX`, `XX`), `GET`, `DEL`, `EXISTS`, `INCR`, `DECR`, `APPEND`, `STRLEN`, `KEYS`, `DBSIZE`, `FLUSHALL`.
-6. Tests: behavior, `WRONGTYPE`, integer parsing and overflow, option parsing errors.
+1. Add `ListValue`, `HashValue`, `SetValue` to the sealed `RedisValue`. The compiler will then flag every existing command. Decide for each one (mostly `WRONGTYPE`).
+2. Choose the backing structures (for example `ArrayDeque` or a linked structure for lists, `HashMap` for hashes, `HashSet` for sets) and note the complexity of each operation.
+3. Add `WRONGTYPE` to `CommandErrors`.
+4. Commands: `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LLEN`, `LRANGE`, `HSET`, `HGET`, `HDEL`, `HGETALL`, `HLEN`, `HEXISTS`, `SADD`, `SREM`, `SISMEMBER`, `SMEMBERS`, `SCARD`.
+5. Delete the key when a collection becomes empty (Redis behavior).
+6. Add `TYPE`, which is small and makes the type visible to clients.
+7. Tests: every command, `WRONGTYPE` across all type pairs, empty-collection cleanup, index edge cases for `LRANGE`.
 
-Open question for M4: thread safety. Commands run on many client threads, but ADR-001 says all commands go through one serialized executor. That executor does not exist yet. M4 needs a decision: add the executor now, or guard `Database` with a lock until M7.
+Known limitations carried forward: `SET` does not accept `EX`/`PX` yet (M6), `KEYS` blocks all clients while it scans, `APPEND` copies the whole string each time, `COMMAND` returns an empty array, inline commands are rejected, and `redis-cli` is not installed here.
 
-Known limitations carried forward: inline commands are rejected, `COMMAND` returns an empty array, and `redis-cli` is not installed here.
-
-Exit criteria: see [plan.md](plan.md) M4.
+Exit criteria: see [plan.md](plan.md) M5.
 
 ## Decisions
 
-Confirmed by the user on 2026-12-21: base package `dev.memforge`, default port 6380, concurrency plan (ADR-001). Still open: test-only Redis client library, and depth of learning notes. The ADRs in `design-decisions.md` are still marked Proposed and will move to Accepted as each one is implemented.
+Confirmed by the user on 2026-12-21: base package `dev.memforge`, default port 6380, concurrency plan (ADR-001), and (at M4) building the single command executor now instead of a temporary lock. Still open: test-only Redis client library, and depth of learning notes. ADR-001, 002, 003, 004 and 007 are Accepted (implemented and tested). ADR-005 (expiry) and ADR-006 (AOF) remain Proposed.
 
 ## Log
 
 | Date | Entry |
 |---|---|
 | 2026-12-21 | Architecture discussed. Plan and progress documents created. |
+| 2026-12-21 | M4 finished: storage, 11 commands, single command executor. 152 tests pass. |
 | 2026-12-21 | M3 finished: dispatcher, registry, sessions, QUIT. 98 tests pass. |
 | 2026-12-21 | M2 finished: codec wired into `TcpServer`, 78 tests pass. |
 | 2026-12-21 | M2 codec implemented with 50 tests. |

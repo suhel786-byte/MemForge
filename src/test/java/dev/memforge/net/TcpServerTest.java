@@ -5,8 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.memforge.command.CommandDispatcher;
+import dev.memforge.command.CommandExecutor;
 import dev.memforge.command.CommandRegistry;
 import dev.memforge.protocol.RespValue;
+import dev.memforge.store.Database;
 import dev.memforge.protocol.RespValue.BulkString;
 import dev.memforge.protocol.RespValue.ErrorMessage;
 import dev.memforge.protocol.RespValue.SimpleString;
@@ -27,17 +29,22 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(20)
 class TcpServerTest {
 
+    private CommandExecutor executor;
     private TcpServer server;
 
     @BeforeEach
     void startServer() throws IOException {
-        server = new TcpServer(0, new CommandDispatcher(CommandRegistry.withDefaultCommands())); // port 0: the OS picks a free port
+        // The same stack as Main: dispatcher on a single command thread.
+        executor = new CommandExecutor(
+                new CommandDispatcher(CommandRegistry.withDefaultCommands(new Database())));
+        server = new TcpServer(0, executor); // port 0: the OS picks a free port
         server.start();
     }
 
     @AfterEach
     void stopServer() {
         server.close();
+        executor.close();
     }
 
     private RespTestClient connect() throws IOException {
@@ -215,6 +222,43 @@ class TcpServerTest {
             assertEquals(new SimpleString("PONG"), client.readReply());
             assertInstanceOf(ErrorMessage.class, client.readReply());
             assertTrue(client.isClosedByServer());
+        }
+    }
+
+    // ---- data commands over a real socket ----
+
+    @Test
+    void setThenGetAcrossConnections() throws IOException {
+        try (RespTestClient writer = connect(); RespTestClient reader = connect()) {
+            assertEquals(new SimpleString("OK"), writer.call("SET", "name", "suhel"));
+            assertEquals(BulkString.of("suhel"), reader.call("GET", "name"));
+            assertEquals(dev.memforge.protocol.RespValue.Null.INSTANCE, reader.call("GET", "missing"));
+        }
+    }
+
+    @Test
+    void manyClientsIncrementOneCounterWithoutLostUpdates() throws Exception {
+        int clients = 20;
+        int incrementsEach = 100;
+        try (ExecutorService pool = Executors.newFixedThreadPool(clients)) {
+            List<Future<?>> done = new ArrayList<>();
+            for (int i = 0; i < clients; i++) {
+                done.add(pool.submit(() -> {
+                    try (RespTestClient client = connect()) {
+                        for (int n = 0; n < incrementsEach; n++) {
+                            assertInstanceOf(
+                                    dev.memforge.protocol.RespValue.IntegerValue.class, client.call("INCR", "counter"));
+                        }
+                    }
+                    return null;
+                }));
+            }
+            for (Future<?> f : done) {
+                f.get(15, TimeUnit.SECONDS);
+            }
+        }
+        try (RespTestClient client = connect()) {
+            assertEquals(BulkString.of(String.valueOf(clients * incrementsEach)), client.call("GET", "counter"));
         }
     }
 

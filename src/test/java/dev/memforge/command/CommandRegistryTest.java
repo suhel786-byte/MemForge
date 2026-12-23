@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.memforge.store.Database;
 import org.junit.jupiter.api.Test;
 
 class CommandRegistryTest {
@@ -42,10 +43,14 @@ class CommandRegistryTest {
 
     @Test
     void defaultCommandsAreRegistered() {
-        CommandRegistry registry = CommandRegistry.withDefaultCommands();
-        for (String name : new String[] {"PING", "ECHO", "COMMAND", "QUIT"}) {
+        CommandRegistry registry = CommandRegistry.withDefaultCommands(new Database());
+        String[] names = {
+            "PING", "ECHO", "COMMAND", "QUIT", "SET", "GET", "DEL", "EXISTS", "INCR", "DECR",
+            "APPEND", "STRLEN", "KEYS", "DBSIZE", "FLUSHALL"
+        };
+        for (String name : names) {
             assertTrue(registry.lookup(name).isPresent(), name);
         }
-        assertEquals(4, registry.size());
+        assertEquals(names.length, registry.size());
     }
 }

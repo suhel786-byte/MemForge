@@ -10,6 +10,7 @@ import dev.memforge.protocol.RespValue.ArrayValue;
 import dev.memforge.protocol.RespValue.BulkString;
 import dev.memforge.protocol.RespValue.ErrorMessage;
 import dev.memforge.protocol.RespValue.SimpleString;
+import dev.memforge.store.Database;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -18,7 +19,7 @@ import org.junit.jupiter.api.Test;
 class BuiltinCommandsTest {
 
     private final CommandDispatcher dispatcher =
-            new CommandDispatcher(CommandRegistry.withDefaultCommands());
+            new CommandDispatcher(CommandRegistry.withDefaultCommands(new Database()));
     private final ClientSession session = new ClientSession();
 
     private RespValue run(String... words) {

@@ -19,6 +19,22 @@ public final class CommandErrors {
         return new ErrorMessage("ERR unknown command '" + printable(rawName) + "'");
     }
 
+    public static ErrorMessage syntaxError() {
+        return new ErrorMessage("ERR syntax error");
+    }
+
+    public static ErrorMessage notAnInteger() {
+        return new ErrorMessage("ERR value is not an integer or out of range");
+    }
+
+    public static ErrorMessage overflow() {
+        return new ErrorMessage("ERR increment or decrement would overflow");
+    }
+
+    public static ErrorMessage stringTooLarge() {
+        return new ErrorMessage("ERR string exceeds maximum allowed size (512MB)");
+    }
+
     public static ErrorMessage invalidRequestShape() {
         return new ErrorMessage("ERR Protocol error: expected a non-empty array of bulk strings");
     }

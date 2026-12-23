@@ -8,7 +8,7 @@ Status values: Proposed, Accepted, Superseded.
 
 ## ADR-001: Concurrency model
 
-Status: Proposed (awaiting user confirmation)
+Status: Accepted (executor implemented in M4; NIO event loop still planned for M7)
 
 **Problem.** The server must handle many clients while keeping shared data correct.
 
@@ -25,7 +25,7 @@ Status: Proposed (awaiting user confirmation)
 
 ## ADR-002: Incremental RESP decoder
 
-Status: Proposed
+Status: Accepted
 
 **Problem.** TCP is a byte stream. A request may arrive in pieces, or several may arrive together.
 
@@ -39,7 +39,7 @@ Status: Proposed
 
 ## ADR-003: Binary-safe keys and values
 
-Status: Proposed
+Status: Accepted
 
 **Problem.** Redis keys and values are arbitrary bytes, not text.
 
@@ -53,7 +53,7 @@ Status: Proposed
 
 ## ADR-004: Sealed value types
 
-Status: Proposed
+Status: Accepted
 
 **Problem.** A key holds one of several value types, and commands must reject the wrong type with `WRONGTYPE`.
 
@@ -95,7 +95,7 @@ Status: Proposed
 
 ## ADR-007: No third-party dependencies in core
 
-Status: Proposed
+Status: Accepted
 
 **Decision.** The server uses only the JDK. JUnit 5 is used for tests. A Redis client library may be added as a test-only dependency if the user agrees.
 
