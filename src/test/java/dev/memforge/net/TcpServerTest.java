@@ -4,7 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.memforge.command.PingEchoHandler;
+import dev.memforge.command.CommandDispatcher;
+import dev.memforge.command.CommandRegistry;
 import dev.memforge.protocol.RespValue;
 import dev.memforge.protocol.RespValue.BulkString;
 import dev.memforge.protocol.RespValue.ErrorMessage;
@@ -30,7 +31,7 @@ class TcpServerTest {
 
     @BeforeEach
     void startServer() throws IOException {
-        server = new TcpServer(0, new PingEchoHandler()); // port 0: the OS picks a free port
+        server = new TcpServer(0, new CommandDispatcher(CommandRegistry.withDefaultCommands())); // port 0: the OS picks a free port
         server.start();
     }
 
@@ -217,6 +218,48 @@ class TcpServerTest {
         }
     }
 
+    // ---- QUIT and the session ----
+
+    @Test
+    void quitRepliesOkAndClosesTheConnection() throws IOException {
+        try (RespTestClient client = connect()) {
+            assertEquals(new SimpleString("OK"), client.call("QUIT"));
+            assertTrue(client.isClosedByServer());
+        }
+    }
+
+    @Test
+    void requestsPipelinedAfterQuitAreNotExecuted() throws IOException {
+        try (RespTestClient client = connect()) {
+            client.sendRaw(concat(
+                    RespTestClient.commandBytes("PING"),
+                    RespTestClient.commandBytes("QUIT"),
+                    RespTestClient.commandBytes("PING", "never")));
+
+            assertEquals(new SimpleString("PONG"), client.readReply());
+            assertEquals(new SimpleString("OK"), client.readReply());
+            assertTrue(client.isClosedByServer()); // no third reply, just end of stream
+        }
+    }
+
+    @Test
+    void quitOnOneConnectionDoesNotAffectAnother() throws IOException {
+        try (RespTestClient quitter = connect(); RespTestClient other = connect()) {
+            assertEquals(new SimpleString("OK"), quitter.call("QUIT"));
+            assertTrue(quitter.isClosedByServer());
+            assertEquals(new SimpleString("PONG"), other.call("PING"));
+        }
+    }
+
+    @Test
+    void commandReplyIsAnEmptyArrayForRealClientsStartupProbe() throws IOException {
+        try (RespTestClient client = connect()) {
+            assertEquals(
+                    new dev.memforge.protocol.RespValue.ArrayValue(java.util.List.of()),
+                    client.call("COMMAND", "DOCS"));
+        }
+    }
+
     // ---- connection lifecycle (from M1) ----
 
     @Test
@@ -264,7 +307,7 @@ class TcpServerTest {
     @Test
     void handlerExceptionDoesNotKillTheConnection() throws IOException {
         server.close();
-        server = new TcpServer(0, request -> {
+        server = new TcpServer(0, (session, request) -> {
             if (request instanceof dev.memforge.protocol.RespValue.ArrayValue) {
                 throw new IllegalStateException("simulated bug");
             }

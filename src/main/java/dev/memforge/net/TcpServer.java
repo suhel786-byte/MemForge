@@ -1,5 +1,6 @@
 package dev.memforge.net;
 
+import dev.memforge.command.ClientSession;
 import dev.memforge.command.RequestHandler;
 import dev.memforge.protocol.RespDecoder;
 import dev.memforge.protocol.RespEncoder;
@@ -100,6 +101,7 @@ public final class TcpServer implements AutoCloseable {
         // Buffered so that replies to pipelined requests leave in one network write.
         OutputStream out = new BufferedOutputStream(client.getOutputStream());
         RespDecoder decoder = new RespDecoder();
+        ClientSession session = new ClientSession(); // state of this connection only
 
         // Always in "fill" mode between loop iterations: [0, position) holds unprocessed bytes.
         ByteBuffer buffer = ByteBuffer.allocate(INITIAL_BUFFER_SIZE);
@@ -121,7 +123,7 @@ public final class TcpServer implements AutoCloseable {
             buffer.position(buffer.position() + read);
 
             buffer.flip(); // switch to "drain" mode: [position, limit) is the data to decode
-            boolean keepOpen = processBufferedRequests(buffer, decoder, out);
+            boolean keepOpen = processBufferedRequests(buffer, decoder, session, out);
             if (!keepOpen) {
                 return;
             }
@@ -136,14 +138,20 @@ public final class TcpServer implements AutoCloseable {
     /**
      * Executes every complete request in the buffer and flushes the replies once.
      *
-     * @return false if the connection must be closed because the protocol was violated
+     * @return false if the connection must be closed, either because the protocol was violated or
+     *     because a command (QUIT) asked for it. Requests after a close request are not executed.
      */
-    private boolean processBufferedRequests(ByteBuffer buffer, RespDecoder decoder, OutputStream out)
+    private boolean processBufferedRequests(
+            ByteBuffer buffer, RespDecoder decoder, ClientSession session, OutputStream out)
             throws IOException {
         try {
             RespValue request;
             while ((request = decoder.decode(buffer)) != null) {
-                RespEncoder.encode(execute(request), out);
+                RespEncoder.encode(execute(session, request), out);
+                if (session.isCloseRequested()) {
+                    out.flush();
+                    return false;
+                }
             }
             out.flush();
             return true;
@@ -154,9 +162,9 @@ public final class TcpServer implements AutoCloseable {
         }
     }
 
-    private RespValue execute(RespValue request) {
+    private RespValue execute(ClientSession session, RespValue request) {
         try {
-            return handler.handle(request);
+            return handler.handle(session, request);
         } catch (RuntimeException e) {
             // A bug in a command must not kill the connection or the server.
             System.err.println("Handler failed: " + e);

@@ -10,15 +10,15 @@ MemForge: a Redis-compatible in-memory database server in Java 21, built milesto
 
 ## Current status
 
-Phase: M1 and M2 complete. M3 is next.
+Phase: M1 to M3 complete. M4 is next.
 
 | Milestone | Scope | Status |
 |---|---|---|
 | Planning | Architecture, decisions, plan | Done |
 | M1 | TCP server foundations | Done |
 | M2 | RESP protocol | Done |
-| M3 | Command pipeline | Next |
-| M4 | Storage engine and strings | Planned |
+| M3 | Command pipeline | Done |
+| M4 | Storage engine and strings | Next |
 | M5 | Lists, hashes, sets | Planned |
 | M6 | TTL and expiration | Planned |
 | M7 | Concurrency (event loop) | Planned |
@@ -51,6 +51,14 @@ Phase: M1 and M2 complete. M3 is next.
   - Tests: requests split across writes, sent one byte at a time, pipelined, pipelined plus partial, a 3 MB value, malformed input, replies delivered before a protocol error, handler exception, 50 concurrent clients. 78 tests pass in total, repeated 3 times.
   - Manual check with `nc` and raw RESP returned `+PONG`, a bulk echo, an unknown-command error, and a protocol error.
 
+- M3:
+  - `command/Command` (name, arity, execute), `CommandRegistry` (case-insensitive, rejects duplicates and arity 0), `CommandDispatcher` (shape check, lookup, arity check, execute), `CommandErrors` (all error wording, with sanitizing).
+  - `ClientSession`: per-connection state, created by `TcpServer` for each connection. `QUIT` calls `session.requestClose()`, and the server sends the reply, ignores any requests pipelined after it, and closes. This is design option B from the M3 discussion, chosen because `MULTI/EXEC` in M10 needs per-connection state.
+  - Commands: `PING`, `ECHO`, `COMMAND` (minimal: always an empty array), `QUIT`.
+  - Arity follows the Redis convention: counts the command name, negative means "at least". `execute` receives the arguments without the name.
+  - `PingEchoHandler` removed.
+  - 98 tests pass, repeated 3 times. `nc` check: `PING, QUIT, PING` returned `+PONG`, `+OK`, then closed.
+
 ## How to build and run
 
 Maven is installed locally at `~/tools/apache-maven-3.9.9/bin/mvn` (not on PATH).
@@ -61,20 +69,21 @@ java -cp target/classes dev.memforge.server.Main   # run on port 6380
 echo hello | nc -q1 localhost 6380                 # try it
 ```
 
-## Next up: M3, command pipeline
+## Next up: M4, storage engine and strings
 
 Steps:
-1. Define a `Command` abstraction: name, arity (fixed or minimum), and an `execute(args)` method that returns a `RespValue`.
-2. `CommandRegistry`: case-insensitive lookup by name.
-3. `CommandDispatcher` (implements `RequestHandler`): validates the request shape, finds the command, checks arity, executes it, and turns failures into Redis-style errors. This replaces `PingEchoHandler`.
-4. Move `PING` and `ECHO` into command classes. Add `COMMAND` (minimal) and `QUIT`.
-5. Unit tests for dispatch, arity, unknown commands, and error text.
+1. `Bytes`: binary-safe key wrapper with `equals` and `hashCode` (ADR-003).
+2. `RedisValue` sealed interface and `StringValue` (ADR-004).
+3. `Database`: key to value map with get, put, delete, exists, size, clear.
+4. Decide how commands reach the `Database` (constructor injection into each command).
+5. Commands: `SET` (`NX`, `XX`), `GET`, `DEL`, `EXISTS`, `INCR`, `DECR`, `APPEND`, `STRLEN`, `KEYS`, `DBSIZE`, `FLUSHALL`.
+6. Tests: behavior, `WRONGTYPE`, integer parsing and overflow, option parsing errors.
 
-Open question to decide at the start of M3: how a command asks the server to close the connection (needed by `QUIT`).
+Open question for M4: thread safety. Commands run on many client threads, but ADR-001 says all commands go through one serialized executor. That executor does not exist yet. M4 needs a decision: add the executor now, or guard `Database` with a lock until M7.
 
-Known limitations carried forward: inline commands (plain `PING\r\n`) are rejected, and `redis-cli` is not installed here, so real-client checks use `nc` for now.
+Known limitations carried forward: inline commands are rejected, `COMMAND` returns an empty array, and `redis-cli` is not installed here.
 
-Exit criteria: see [plan.md](plan.md) M3.
+Exit criteria: see [plan.md](plan.md) M4.
 
 ## Decisions
 
@@ -85,6 +94,7 @@ Confirmed by the user on 2026-12-21: base package `dev.memforge`, default port 6
 | Date | Entry |
 |---|---|
 | 2026-12-21 | Architecture discussed. Plan and progress documents created. |
+| 2026-12-21 | M3 finished: dispatcher, registry, sessions, QUIT. 98 tests pass. |
 | 2026-12-21 | M2 finished: codec wired into `TcpServer`, 78 tests pass. |
 | 2026-12-21 | M2 codec implemented with 50 tests. |
 | 2026-12-21 | M1 implemented. A shutdown race (accept thread submitting to a closed executor) was found by a test run and fixed by joining the accept thread before closing clients and the executor. |

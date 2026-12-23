@@ -1,6 +1,7 @@
 package dev.memforge.command;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -8,22 +9,24 @@ import dev.memforge.protocol.RespValue;
 import dev.memforge.protocol.RespValue.ArrayValue;
 import dev.memforge.protocol.RespValue.BulkString;
 import dev.memforge.protocol.RespValue.ErrorMessage;
-import dev.memforge.protocol.RespValue.IntegerValue;
 import dev.memforge.protocol.RespValue.SimpleString;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-class PingEchoHandlerTest {
+/** Tests PING, ECHO, COMMAND and QUIT through the dispatcher, as a client would reach them. */
+class BuiltinCommandsTest {
 
-    private final PingEchoHandler handler = new PingEchoHandler();
+    private final CommandDispatcher dispatcher =
+            new CommandDispatcher(CommandRegistry.withDefaultCommands());
+    private final ClientSession session = new ClientSession();
 
-    private RespValue run(String... parts) {
+    private RespValue run(String... words) {
         List<RespValue> elements = new ArrayList<>();
-        for (String part : parts) {
-            elements.add(BulkString.of(part));
+        for (String word : words) {
+            elements.add(BulkString.of(word));
         }
-        return handler.handle(new ArrayValue(elements));
+        return dispatcher.handle(session, new ArrayValue(elements));
     }
 
     private static String errorText(RespValue value) {
@@ -33,6 +36,7 @@ class PingEchoHandlerTest {
     @Test
     void ping() {
         assertEquals(new SimpleString("PONG"), run("PING"));
+        assertEquals(new SimpleString("PONG"), run("ping"));
     }
 
     @Test
@@ -51,29 +55,36 @@ class PingEchoHandlerTest {
     }
 
     @Test
+    void echoIsBinarySafe() {
+        BulkString binary = new BulkString(new byte[] {0, '\r', '\n', (byte) 0xFF});
+        assertEquals(binary, dispatcher.handle(
+                session, new ArrayValue(List.of(BulkString.of("ECHO"), binary))));
+    }
+
+    @Test
     void echoArity() {
         assertEquals("ERR wrong number of arguments for 'echo' command", errorText(run("ECHO")));
         assertEquals("ERR wrong number of arguments for 'echo' command", errorText(run("ECHO", "a", "b")));
     }
 
     @Test
-    void unknownCommand() {
-        assertEquals("ERR unknown command 'FOO'", errorText(run("FOO")));
+    void commandReturnsEmptyArray() {
+        assertEquals(new ArrayValue(List.of()), run("COMMAND"));
+        assertEquals(new ArrayValue(List.of()), run("COMMAND", "DOCS"));
     }
 
     @Test
-    void unknownCommandNameIsSanitizedAndTruncated() {
-        String text = errorText(run("a\r\nb"));
-        assertTrue(!text.contains("\r") && !text.contains("\n"));
-
-        String longName = "x".repeat(1000);
-        assertTrue(errorText(run(longName)).length() < 200);
+    void quitRepliesOkAndMarksTheSessionForClosing() {
+        assertFalse(session.isCloseRequested());
+        assertEquals(new SimpleString("OK"), run("QUIT"));
+        assertTrue(session.isCloseRequested());
     }
 
     @Test
-    void rejectsRequestsThatAreNotNonEmptyArraysOfBulkStrings() {
-        assertTrue(errorText(handler.handle(new IntegerValue(1))).contains("Protocol error"));
-        assertTrue(errorText(handler.handle(new ArrayValue(List.of()))).contains("Protocol error"));
-        assertTrue(errorText(handler.handle(new ArrayValue(List.of(new IntegerValue(1))))).contains("Protocol error"));
+    void otherCommandsDoNotCloseTheSession() {
+        run("PING");
+        run("ECHO", "x");
+        run("NOPE");
+        assertFalse(session.isCloseRequested());
     }
 }

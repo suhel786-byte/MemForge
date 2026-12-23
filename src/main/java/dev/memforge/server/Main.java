@@ -1,6 +1,7 @@
 package dev.memforge.server;
 
-import dev.memforge.command.PingEchoHandler;
+import dev.memforge.command.CommandDispatcher;
+import dev.memforge.command.CommandRegistry;
 import dev.memforge.net.TcpServer;
 import java.io.IOException;
 
@@ -14,7 +15,7 @@ public final class Main {
     public static void main(String[] args) throws IOException, InterruptedException {
         int port = args.length > 0 ? Integer.parseInt(args[0]) : DEFAULT_PORT;
 
-        TcpServer server = new TcpServer(port, new PingEchoHandler());
+        TcpServer server = new TcpServer(port, new CommandDispatcher(CommandRegistry.withDefaultCommands()));
         server.start();
         System.out.println("MemForge listening on port " + server.port());
 

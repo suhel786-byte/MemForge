@@ -7,8 +7,9 @@ import dev.memforge.protocol.RespValue;
 public interface RequestHandler {
 
     /**
+     * @param session state of the connection the request came from
      * @param request a complete value decoded from the client
      * @return the reply to send back, never null
      */
-    RespValue handle(RespValue request);
+    RespValue handle(ClientSession session, RespValue request);
 }
