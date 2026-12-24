@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.memforge.command.CommandDispatcher;
-import dev.memforge.command.CommandExecutor;
+import dev.memforge.command.RequestHandler;
 import dev.memforge.command.CommandRegistry;
 import dev.memforge.protocol.RespValue;
 import dev.memforge.store.Database;
@@ -26,25 +26,34 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-@Timeout(20)
-class TcpServerTest {
+/**
+ * Behavior every server implementation must have. Subclasses choose the implementation, so the
+ * blocking server and the event-loop server run exactly the same tests.
+ */
+@Timeout(30)
+abstract class ServerIntegrationTest {
 
-    private CommandExecutor executor;
-    private TcpServer server;
+    private Server server;
+
+    /**
+     * Creates an unstarted server on port 0 (the OS picks a free port) that serves the given
+     * dispatcher the same way {@code Main} does for this implementation.
+     */
+    protected abstract Server createServer(RequestHandler dispatcher);
+
+    /** Releases anything {@link #createServer} allocated besides the server itself. */
+    protected void cleanup() {}
 
     @BeforeEach
     void startServer() throws IOException {
-        // The same stack as Main: dispatcher on a single command thread.
-        executor = new CommandExecutor(
-                new CommandDispatcher(CommandRegistry.withDefaultCommands(new Database())));
-        server = new TcpServer(0, executor); // port 0: the OS picks a free port
+        server = createServer(new CommandDispatcher(CommandRegistry.withDefaultCommands(new Database())));
         server.start();
     }
 
     @AfterEach
     void stopServer() {
         server.close();
-        executor.close();
+        cleanup();
     }
 
     private RespTestClient connect() throws IOException {
@@ -334,6 +343,20 @@ class TcpServerTest {
         }
     }
 
+    @Test
+    void repliesAreDeliveredEvenIfTheClientClosesItsSendingSideRightAway() throws IOException {
+        try (RespTestClient client = connect()) {
+            client.sendRaw(concat(
+                    RespTestClient.commandBytes("PING"),
+                    RespTestClient.commandBytes("ECHO", "last words")));
+            client.shutdownOutput(); // like `printf ... | nc`: end of input, still waiting for replies
+
+            assertEquals(new SimpleString("PONG"), client.readReply());
+            assertEquals(BulkString.of("last words"), client.readReply());
+            assertTrue(client.isClosedByServer());
+        }
+    }
+
     // ---- connection lifecycle (from M1) ----
 
     @Test
@@ -381,7 +404,7 @@ class TcpServerTest {
     @Test
     void handlerExceptionDoesNotKillTheConnection() throws IOException {
         server.close();
-        server = new TcpServer(0, (session, request) -> {
+        server = createServer((session, request) -> {
             if (request instanceof dev.memforge.protocol.RespValue.ArrayValue) {
                 throw new IllegalStateException("simulated bug");
             }

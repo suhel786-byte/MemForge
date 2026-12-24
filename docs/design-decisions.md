@@ -8,7 +8,7 @@ Status values: Proposed, Accepted, Superseded.
 
 ## ADR-001: Concurrency model
 
-Status: Accepted (executor implemented in M4; NIO event loop still planned for M7)
+Status: Accepted (both models implemented: single command thread in M4, NIO event loop in M7)
 
 **Problem.** The server must handle many clients while keeping shared data correct.
 
@@ -20,6 +20,19 @@ Status: Accepted (executor implemented in M4; NIO event loop still planned for M
 - NIO I/O threads plus one executor thread: reasonable middle ground, kept as a possible later variant.
 
 **Consequences.** Single-writer execution caps command throughput at one core, as in Redis. In return, atomicity of single commands, `MULTI/EXEC`, and AOF ordering come for free.
+
+**Outcome (M7).** Both models exist and pass the same 29-test integration suite.
+
+| | Blocking server (`TcpServer`) | Event-loop server (`NioServer`) |
+|---|---|---|
+| Threads | One virtual thread per client, plus one command thread | One thread for everything |
+| Command execution | Client thread hands each request to the command thread and waits | Inline on the loop thread |
+| Cost per client | A thread and a queue handoff per request | A buffer and a reply queue |
+| Slow reader | Its own thread blocks in `write()`, others unaffected | The loop must queue output and apply backpressure |
+| Hard parts | Shutdown ordering | Partial writes, interest-set management, never blocking |
+| Code size | 219 lines (including comments) | 389 lines (including comments) |
+
+No performance numbers are claimed. M12 will measure both under the same workload. The expected difference is the thread handoff per request, which the event loop avoids.
 
 ---
 
@@ -111,3 +124,17 @@ Status: Accepted
 **Decision.** The server uses only the JDK. JUnit 5 is used for tests. A Redis client library may be added as a test-only dependency if the user agrees.
 
 **Consequences.** More code to write, which supports the learning goal.
+
+---
+
+## ADR-008: Run commands inline on the event-loop thread
+
+Status: Accepted
+
+**Problem.** The event-loop server must decide where commands run: on the loop thread, or on a separate command thread as in the blocking server.
+
+**Decision.** Run them inline on the loop thread. That thread is then the only one that touches the `Database`. Work from other threads, such as the expiry sweeper, is queued with `NioServer.execute(Runnable)`, which wakes the selector, and runs on the loop thread. `CommandExecutor` and `NioServer` both implement `java.util.concurrent.Executor`, so `ExpirySweeper` works with either.
+
+**Alternatives.** Hand each command to `CommandExecutor` and send the reply back asynchronously. That reuses existing code but needs a completion callback, a selector wake-up per reply, and a thread handoff per command.
+
+**Consequences.** A slow command, such as `KEYS` on a large database, stalls all clients, exactly as in Redis. Handlers must never block. The same dispatcher, commands and sweeper serve both servers without change.

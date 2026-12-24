@@ -27,7 +27,7 @@ import java.util.concurrent.Executors;
  * using blocking I/O. The thread reads bytes, decodes complete RESP values, passes each one to the
  * {@link RequestHandler}, and writes the encoded reply.
  */
-public final class TcpServer implements AutoCloseable {
+public final class TcpServer implements Server {
 
     private static final int INITIAL_BUFFER_SIZE = 8 * 1024;
     /** Largest amount of unprocessed request data held per connection. */
@@ -52,6 +52,7 @@ public final class TcpServer implements AutoCloseable {
     }
 
     /** Binds the port and starts accepting clients in the background. */
+    @Override
     public synchronized void start() throws IOException {
         if (serverSocket != null) {
             throw new IllegalStateException("Server already started");
@@ -61,6 +62,7 @@ public final class TcpServer implements AutoCloseable {
     }
 
     /** The port actually bound. Differs from the requested port when 0 was requested. */
+    @Override
     public int port() {
         ServerSocket s = serverSocket;
         if (s == null) {
@@ -87,6 +89,7 @@ public final class TcpServer implements AutoCloseable {
 
     private void handleClient(Socket client) {
         try (client) { // closes the socket when this block ends, however it ends
+            client.setTcpNoDelay(true); // send small replies at once (the NIO server does the same)
             serve(client);
         } catch (IOException e) {
             // Client reset the connection or we are shutting down. Nothing to recover.

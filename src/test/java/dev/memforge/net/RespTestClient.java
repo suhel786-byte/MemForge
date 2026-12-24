@@ -83,6 +83,11 @@ final class RespTestClient implements AutoCloseable {
         }
     }
 
+    /** Tells the server this client will send nothing more, but keeps reading. */
+    void shutdownOutput() throws IOException {
+        socket.shutdownOutput();
+    }
+
     /** True if the server closes the connection (end of stream or reset). */
     boolean isClosedByServer() throws IOException {
         try {

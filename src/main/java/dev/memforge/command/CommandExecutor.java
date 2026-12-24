@@ -3,6 +3,7 @@ package dev.memforge.command;
 import dev.memforge.protocol.RespValue;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -17,7 +18,7 @@ import java.util.concurrent.Future;
  * <p>Handing a {@link ClientSession} to the command thread and reading it back after the reply is
  * safe: {@link Future#get()} orders the two accesses.
  */
-public final class CommandExecutor implements RequestHandler, AutoCloseable {
+public final class CommandExecutor implements RequestHandler, Executor, AutoCloseable {
 
     private final RequestHandler delegate;
     private final ExecutorService commandThread = Executors.newSingleThreadExecutor(
@@ -60,6 +61,7 @@ public final class CommandExecutor implements RequestHandler, AutoCloseable {
      *
      * @throws java.util.concurrent.RejectedExecutionException if the executor has been closed
      */
+    @Override
     public void execute(Runnable task) {
         Objects.requireNonNull(task, "task");
         commandThread.execute(() -> {
