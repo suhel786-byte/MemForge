@@ -17,10 +17,20 @@ import java.util.List;
 /** Shared helpers for tests that run commands through a real dispatcher and Database. */
 abstract class CollectionTestSupport {
 
-    protected final Database database = new Database();
-    private final CommandDispatcher dispatcher =
-            new CommandDispatcher(CommandRegistry.withDefaultCommands(database));
+    protected final Database database;
+    protected final java.time.Clock clock;
+    private final CommandDispatcher dispatcher;
     private final ClientSession session = new ClientSession();
+
+    protected CollectionTestSupport() {
+        this(java.time.Clock.systemUTC());
+    }
+
+    protected CollectionTestSupport(java.time.Clock clock) {
+        this.clock = clock;
+        database = new Database(clock);
+        dispatcher = new CommandDispatcher(CommandRegistry.withDefaultCommands(database));
+    }
 
     protected RespValue run(String... words) {
         List<RespValue> elements = new ArrayList<>();

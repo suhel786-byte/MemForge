@@ -10,7 +10,7 @@ MemForge: a Redis-compatible in-memory database server in Java 21, built milesto
 
 ## Current status
 
-Phase: M1 to M5 complete. M6 is next.
+Phase: M1 to M6 complete. M7 is next.
 
 | Milestone | Scope | Status |
 |---|---|---|
@@ -20,8 +20,8 @@ Phase: M1 to M5 complete. M6 is next.
 | M3 | Command pipeline | Done |
 | M4 | Storage engine and strings | Done |
 | M5 | Lists, hashes, sets | Done |
-| M6 | TTL and expiration | Next |
-| M7 | Concurrency (event loop) | Planned |
+| M6 | TTL and expiration | Done |
+| M7 | Concurrency (event loop) | Next |
 | M8 | AOF persistence | Planned |
 | M9 | Recovery and snapshots | Planned |
 | M10 | Transactions | Planned |
@@ -39,16 +39,16 @@ Weighted by expected effort, not by milestone count. The weights are my estimate
 | M3 Command pipeline | 5 | 5 |
 | M4 Storage and strings | 10 | 10 |
 | M5 Lists, hashes, sets | 10 | 10 |
-| M6 TTL and expiration | 7 | 0 |
+| M6 TTL and expiration | 7 | 7 |
 | M7 Concurrency (event loop) | 12 | 0 |
 | M8 AOF persistence | 9 | 0 |
 | M9 Recovery and snapshots | 9 | 0 |
 | M10 Transactions | 6 | 0 |
 | M11 Replication | 9 | 0 |
 | M12 Benchmarking | 11 | 0 |
-| **Total** | **100** | **37** |
+| **Total** | **100** | **44** |
 
-Overall: **37%** (M1 to M5 done; M5 is committed in the commit that follows this edit).
+Overall: **44%** (M1 to M6 done; M6 is committed in the commit that follows this edit).
 
 ## Done
 
@@ -97,6 +97,14 @@ Overall: **37%** (M1 to M5 done; M5 is committed in the commit that follows this
   - A collection that becomes empty deletes its key. Existing commands (`GET`, `INCR`, `APPEND`, `STRLEN`) now reject collections with `WRONGTYPE`. `SET` still overwrites any type.
   - Verification: 200 tests pass, repeated 3 times. `WrongTypeTest` runs all 22 typed commands against the 3 wrong types (66 cases) and checks that no state changed. Mutation check: removing the empty-list cleanup made 2 tests fail. `nc` check over the network matched expectations.
 
+- M6:
+  - `Database(Clock)`: a deadline per key, plus a second index sorted by deadline (`TreeMap` from deadline to keys). A key is dead when `now >= deadline`. Every accessor deletes a due key first (lazy expiry). `size()` and `keys()` delete all due keys first, so `DBSIZE`, `KEYS` and `EXISTS` never include dead keys (option A). `removeExpired(limit)` finds due keys in time proportional to the number found.
+  - `put` keeps the deadline of a live key (so `INCR`, `APPEND` and collection writes keep their TTL). `SET` clears it. `remove` and `FLUSHALL` always clear it. A key recreated after its collection emptied has no TTL.
+  - `CommandExecutor.execute(Runnable)`: queues an internal task on the command thread. A failing task is logged and does not stop the thread.
+  - `server/ExpirySweeper`: a timer queues a batch every 100 ms (1000 keys per batch). A full batch queues another one behind waiting client requests, so a large backlog cannot starve clients. `Main` starts it and closes it before the executor.
+  - Commands: `EXPIRE`, `PEXPIRE`, `TTL`, `PTTL` (seconds rounded to nearest, as in Redis), `PERSIST`, `SET ... EX|PX` (combinable with `NX`/`XX`). A time of zero or less on `EXPIRE` deletes the key. Overflow and non-positive `SET` times give `invalid expire time`. Everything is validated before anything changes.
+  - Verification: 255 tests pass, repeated 3 times, using a fake clock. Mutation checks: skipping the purge in `size()` failed 3 tests, keeping a replaced deadline in the time index failed 1, and a do-nothing sweeper failed 4. A real-time check against the running server showed a 2 s key expiring and a TTL surviving `INCR`.
+
 ## How to build and run
 
 Maven is installed locally at `~/tools/apache-maven-3.9.9/bin/mvn` (not on PATH).
@@ -107,32 +115,32 @@ java -cp target/classes dev.memforge.server.Main   # run on port 6380
 echo hello | nc -q1 localhost 6380                 # try it
 ```
 
-## Next up: M6, TTL and expiration
+## Next up: M7, concurrency (event loop)
+
+Goal: add a second server implementation, a single-threaded NIO `Selector` event loop, behind the same `RequestHandler`, and compare it with the current virtual-thread server (ADR-001).
 
 Steps:
-1. Introduce an injected `Clock` (ADR-005) so tests control time.
-2. Store an expiry time per key (absolute milliseconds) next to the value, in `Database`.
-3. Lazy expiry: every read and write treats an expired key as missing and deletes it. Decide how `contains`, `size`, `keys` and `get` behave.
-4. Active expiry: a periodic sweep that samples keys with a TTL and deletes expired ones. It must run on the command thread, because only that thread may touch `Database`.
-5. Commands: `EXPIRE`, `PEXPIRE`, `TTL`, `PTTL`, `PERSIST`, and `SET ... EX/PX`.
-6. A plain `SET` clears an existing TTL, as in Redis. Check what other commands do to a TTL.
-7. Tests with a fake clock for every command, plus a sweeper test showing that unread keys are removed.
+1. Extract an interface for "a server that listens and serves a `RequestHandler`" so both implementations can share the integration suite.
+2. Write `NioServer`: non-blocking accept, per-connection read buffer, the existing `RespDecoder`, per-connection write queue with partial-write handling, and the same close rules (protocol error closes, `QUIT` closes).
+3. Decide how the event loop reaches the command thread (the first design question for M7): run commands inline on the loop thread, or hand them to `CommandExecutor` and receive replies back.
+4. Run the same integration tests against both servers (parameterized).
+5. Stress tests with many concurrent clients and clients that read slowly.
+6. A first comparison of the two models, written into `design-decisions.md`. Real numbers wait for M12.
 
-Open question for M6: how the sweeper gets onto the command thread. `CommandExecutor` needs a way to run internal tasks, not only client requests.
+Known limitations carried forward: `KEYS` blocks all clients while it scans, `APPEND` copies the whole string each time, `COMMAND` returns an empty array, inline commands are rejected, `redis-cli` is not installed here, and the 64 MB per-connection request cap has no test.
 
-Known limitations carried forward: `KEYS` blocks all clients while it scans, `APPEND` copies the whole string each time, `COMMAND` returns an empty array, inline commands are rejected, and `redis-cli` is not installed here.
-
-Exit criteria: see [plan.md](plan.md) M6.
+Exit criteria: see [plan.md](plan.md) M7.
 
 ## Decisions
 
-Confirmed by the user on 2026-12-21: base package `dev.memforge`, default port 6380, concurrency plan (ADR-001), and (at M4) building the single command executor now instead of a temporary lock. Still open: test-only Redis client library, and depth of learning notes. ADR-001, 002, 003, 004 and 007 are Accepted (implemented and tested). ADR-005 (expiry) and ADR-006 (AOF) remain Proposed.
+Confirmed by the user on 2026-12-21: base package `dev.memforge`, default port 6380, concurrency plan (ADR-001), and (at M4) building the single command executor now instead of a temporary lock. Still open: test-only Redis client library, and depth of learning notes. ADR-001, 002, 003, 004, 005 and 007 are Accepted (implemented and tested). ADR-006 (AOF) remains Proposed.
 
 ## Log
 
 | Date | Entry |
 |---|---|
 | 2026-12-21 | Architecture discussed. Plan and progress documents created. |
+| 2026-12-21 | M6 finished: TTL commands, lazy and active expiry, exact DBSIZE/KEYS. 255 tests pass. |
 | 2026-12-21 | M5 finished: lists, hashes, sets, TYPE, typed lookup with WRONGTYPE. 200 tests pass. |
 | 2026-12-21 | M4 finished: storage, 11 commands, single command executor. 152 tests pass. |
 | 2026-12-21 | M3 finished: dispatcher, registry, sessions, QUIT. 98 tests pass. |

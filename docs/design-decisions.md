@@ -69,15 +69,24 @@ Status: Accepted
 
 ## ADR-005: Expiration strategy
 
-Status: Proposed
+Status: Accepted
 
 **Problem.** Expired keys must stop being visible and must eventually free memory.
 
-**Decision.** Lazy expiry on access plus a periodic active sweep that samples keys with a TTL. Time comes from an injected `Clock`.
+**Decision.**
+- Time comes from an injected `java.time.Clock`. A key is dead when `now >= deadline`.
+- Lazy expiry: every `Database` accessor deletes a due key before using it.
+- Exact counts: `size()` and `keys()` delete all due keys first, so `DBSIZE`, `KEYS` and `EXISTS` never include dead keys.
+- Active expiry: a timer queues a batch of deletions every 100 ms. The batch runs on the command thread, because only that thread may use the `Database`. A full batch queues the next one behind waiting client requests.
+- Deadlines are indexed by key and by time (a `TreeMap` from deadline to keys). Finding due keys costs time proportional to the number found.
 
-**Alternatives.** Per-key timers: costly with many keys. Sweep only: expired keys stay visible between sweeps.
+**Alternatives.**
+- Per-key timers: costly with many keys, and they would run off the command thread.
+- Sweep only: expired keys stay visible between sweeps.
+- Random sampling of keys with a TTL, as Redis does: Redis needs it because its hash table has no order. A sorted index is exact and simpler to test.
+- Counting not-yet-swept keys in `DBSIZE`, as Redis does: cheaper, but the numbers look wrong and tests cannot assert exact values.
 
-**Consequences.** Visibility is exact because of the lazy check. Memory is reclaimed over time by the sweep. Tests are deterministic with a fake clock.
+**Consequences.** Visibility is exact. Memory for untouched keys is reclaimed within about one sweep interval. Tests are deterministic with a fake clock. The cost is a second index: more memory per key with a TTL, and an O(log n) update when a deadline changes. `put` keeps a live key's deadline, so commands that must drop a TTL (`SET`) do so explicitly.
 
 ---
 

@@ -100,7 +100,8 @@ class StringCommandsTest {
     void setRejectsBadOptions() {
         assertEquals("ERR syntax error", errorText(run("SET", "k", "v", "NX", "XX")));
         assertEquals("ERR syntax error", errorText(run("SET", "k", "v", "BOGUS")));
-        assertEquals("ERR syntax error", errorText(run("SET", "k", "v", "EX", "10"))); // not until M6
+        assertEquals("ERR syntax error", errorText(run("SET", "k", "v", "EX"))); // missing amount
+        assertEquals("ERR syntax error", errorText(run("SET", "k", "v", "KEEPTTL"))); // not supported
         assertEquals(Null.INSTANCE, run("GET", "k"));
     }
 

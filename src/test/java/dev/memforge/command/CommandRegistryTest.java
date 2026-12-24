@@ -49,7 +49,8 @@ class CommandRegistryTest {
             "APPEND", "STRLEN", "KEYS", "DBSIZE", "FLUSHALL", "TYPE",
             "LPUSH", "RPUSH", "LPOP", "RPOP", "LLEN", "LRANGE",
             "HSET", "HGET", "HDEL", "HGETALL", "HLEN", "HEXISTS",
-            "SADD", "SREM", "SISMEMBER", "SMEMBERS", "SCARD"
+            "SADD", "SREM", "SISMEMBER", "SMEMBERS", "SCARD",
+            "EXPIRE", "PEXPIRE", "TTL", "PTTL", "PERSIST"
         };
         for (String name : names) {
             assertTrue(registry.lookup(name).isPresent(), name);

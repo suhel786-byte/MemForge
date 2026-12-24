@@ -38,6 +38,7 @@ public final class CommandRegistry {
         new ListCommands(database).registerWith(registry);
         new HashCommands(database).registerWith(registry);
         new SetCommands(database).registerWith(registry);
+        new ExpireCommands(database).registerWith(registry);
         return registry;
     }
 

@@ -19,6 +19,11 @@ public final class CommandErrors {
         return new ErrorMessage("ERR unknown command '" + printable(rawName) + "'");
     }
 
+    public static ErrorMessage invalidExpireTime(String commandName) {
+        return new ErrorMessage(
+                "ERR invalid expire time in '" + commandName.toLowerCase(Locale.ROOT) + "' command");
+    }
+
     public static ErrorMessage wrongType() {
         return new ErrorMessage("WRONGTYPE Operation against a key holding the wrong kind of value");
     }

@@ -21,13 +21,16 @@ public final class Main {
         CommandDispatcher dispatcher = new CommandDispatcher(CommandRegistry.withDefaultCommands(database));
         CommandExecutor executor = new CommandExecutor(dispatcher);
         TcpServer server = new TcpServer(port, executor);
+        ExpirySweeper sweeper = new ExpirySweeper(executor, database, 100, 1000);
         server.start();
+        sweeper.start();
         System.out.println("MemForge listening on port " + server.port());
 
         // Runs when the JVM is stopped (Ctrl+C), so connections are closed cleanly.
-        // Stop accepting and disconnect clients first, then stop the command thread.
+        // Stop accepting and disconnect clients first, then the sweeper, then the command thread.
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             server.close();
+            sweeper.close();
             executor.close();
         }));
 

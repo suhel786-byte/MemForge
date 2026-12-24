@@ -9,10 +9,13 @@ import dev.memforge.store.Database;
 import dev.memforge.store.StringValue;
 import java.util.List;
 import java.util.Locale;
+import java.util.OptionalLong;
 
 /**
- * {@code SET key value [NX|XX]}. Replies OK, or null if the NX/XX condition was not met.
- * {@code EX} and {@code PX} arrive with expiration in milestone M6.
+ * {@code SET key value [NX|XX] [EX seconds|PX milliseconds]}.
+ *
+ * <p>Replies OK, or null if the NX/XX condition was not met. A successful SET replaces a value of
+ * any type and removes any previous TTL. All options are checked before anything changes.
  */
 public final class SetCommand extends AbstractCommand {
 
@@ -30,10 +33,42 @@ public final class SetCommand extends AbstractCommand {
 
         boolean onlyIfAbsent = false;
         boolean onlyIfPresent = false;
-        for (int i = 2; i < args.size(); i++) {
-            switch (args.get(i).asString().toUpperCase(Locale.ROOT)) {
-                case "NX" -> onlyIfAbsent = true;
-                case "XX" -> onlyIfPresent = true;
+        boolean hasExpiry = false;
+        long ttlMillis = 0;
+
+        int i = 2;
+        while (i < args.size()) {
+            String option = args.get(i).asString().toUpperCase(Locale.ROOT);
+            switch (option) {
+                case "NX" -> {
+                    onlyIfAbsent = true;
+                    i++;
+                }
+                case "XX" -> {
+                    onlyIfPresent = true;
+                    i++;
+                }
+                case "EX", "PX" -> {
+                    if (hasExpiry || i + 1 >= args.size()) {
+                        return CommandErrors.syntaxError();
+                    }
+                    OptionalLong amount = IntegerText.parse(bytes(args.get(i + 1)));
+                    if (amount.isEmpty()) {
+                        return CommandErrors.notAnInteger();
+                    }
+                    if (amount.getAsLong() <= 0) {
+                        return CommandErrors.invalidExpireTime("set");
+                    }
+                    OptionalLong millis = option.equals("EX")
+                            ? ExpireCommands.toMillis(amount.getAsLong(), 1000)
+                            : OptionalLong.of(amount.getAsLong());
+                    if (millis.isEmpty()) {
+                        return CommandErrors.invalidExpireTime("set");
+                    }
+                    ttlMillis = millis.getAsLong();
+                    hasExpiry = true;
+                    i += 2;
+                }
                 default -> {
                     return CommandErrors.syntaxError();
                 }
@@ -43,11 +78,23 @@ public final class SetCommand extends AbstractCommand {
             return CommandErrors.syntaxError();
         }
 
+        OptionalLong deadline = OptionalLong.empty();
+        if (hasExpiry) {
+            deadline = ExpireCommands.deadline(database.now(), ttlMillis);
+            if (deadline.isEmpty()) {
+                return CommandErrors.invalidExpireTime("set");
+            }
+        }
+
         boolean exists = database.contains(key);
         if ((onlyIfAbsent && exists) || (onlyIfPresent && !exists)) {
             return Null.INSTANCE;
         }
         database.put(key, new StringValue(value));
+        database.clearExpiry(key); // a plain SET removes the old TTL
+        if (deadline.isPresent()) {
+            database.setExpiry(key, deadline.getAsLong());
+        }
         return new SimpleString("OK");
     }
 }

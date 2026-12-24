@@ -53,6 +53,24 @@ public final class CommandExecutor implements RequestHandler, AutoCloseable {
         }
     }
 
+    /**
+     * Queues an internal task, such as an expiry sweep, to run on the command thread, and returns
+     * without waiting. The task runs in order with client requests. An exception thrown by the task
+     * is logged and does not stop the command thread.
+     *
+     * @throws java.util.concurrent.RejectedExecutionException if the executor has been closed
+     */
+    public void execute(Runnable task) {
+        Objects.requireNonNull(task, "task");
+        commandThread.execute(() -> {
+            try {
+                task.run();
+            } catch (RuntimeException e) {
+                System.err.println("Internal task failed: " + e);
+            }
+        });
+    }
+
     /** Finishes the requests already queued, then stops the command thread. */
     @Override
     public void close() {

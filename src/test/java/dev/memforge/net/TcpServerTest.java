@@ -277,6 +277,21 @@ class TcpServerTest {
         }
     }
 
+    @Test
+    void keyWithPxExpiresInRealTime() throws Exception {
+        try (RespTestClient client = connect()) {
+            assertEquals(new SimpleString("OK"), client.call("SET", "temp", "v", "PX", "150"));
+            assertEquals(BulkString.of("v"), client.call("GET", "temp"));
+
+            long deadline = System.nanoTime() + 5_000_000_000L;
+            while (!client.call("GET", "temp").equals(dev.memforge.protocol.RespValue.Null.INSTANCE)) {
+                assertTrue(System.nanoTime() < deadline, "key never expired");
+                Thread.sleep(20);
+            }
+            assertEquals(new dev.memforge.protocol.RespValue.IntegerValue(-2), client.call("TTL", "temp"));
+        }
+    }
+
     // ---- QUIT and the session ----
 
     @Test

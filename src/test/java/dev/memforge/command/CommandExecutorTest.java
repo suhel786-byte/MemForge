@@ -127,6 +127,37 @@ class CommandExecutorTest {
         assertThrows(RuntimeException.class, () -> executor.handle(new ClientSession(), ANY_REQUEST));
     }
 
+    @Test
+    void internalTasksRunOnTheCommandThreadInOrderWithRequests() throws Exception {
+        List<String> log = new ArrayList<>(); // only touched on the command thread
+        try (CommandExecutor executor = new CommandExecutor((session, request) -> {
+            log.add("request on " + Thread.currentThread().getName());
+            return new SimpleString("ok");
+        })) {
+            executor.execute(() -> log.add("task on " + Thread.currentThread().getName()));
+            executor.handle(new ClientSession(), ANY_REQUEST); // waits, so the task has run before it
+        }
+        assertEquals(
+                List.of("task on memforge-commands", "request on memforge-commands"), log);
+    }
+
+    @Test
+    void aFailingInternalTaskDoesNotStopTheCommandThread() {
+        try (CommandExecutor executor = new CommandExecutor((session, request) -> new SimpleString("ok"))) {
+            executor.execute(() -> {
+                throw new IllegalStateException("simulated task bug");
+            });
+            assertEquals(new SimpleString("ok"), executor.handle(new ClientSession(), ANY_REQUEST));
+        }
+    }
+
+    @Test
+    void internalTasksAreRejectedAfterClose() {
+        CommandExecutor executor = new CommandExecutor((session, request) -> new SimpleString("ok"));
+        executor.close();
+        assertThrows(java.util.concurrent.RejectedExecutionException.class, () -> executor.execute(() -> {}));
+    }
+
     private static void runConcurrently(int threads, int callsPerThread, Runnable call) throws Exception {
         try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
             List<Future<?>> futures = new ArrayList<>();
