@@ -19,7 +19,7 @@ public final class AppendCommand extends AbstractCommand {
     private final Database database;
 
     public AppendCommand(Database database) {
-        super("APPEND", 3);
+        super("APPEND", 3, true);
         this.database = database;
     }
 

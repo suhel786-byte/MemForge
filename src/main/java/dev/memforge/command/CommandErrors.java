@@ -19,6 +19,17 @@ public final class CommandErrors {
         return new ErrorMessage("ERR unknown command '" + printable(rawName) + "'");
     }
 
+    /** A write command was refused because the log is already broken. Nothing was changed. */
+    public static ErrorMessage persistenceDisabled() {
+        return new ErrorMessage("MISCONF Errors writing to the AOF file, write commands are disabled");
+    }
+
+    /** The log write failed after the command ran, so the change exists only in memory. */
+    public static ErrorMessage notPersisted() {
+        return new ErrorMessage(
+                "MISCONF Errors writing to the AOF file, the command was applied in memory but not saved");
+    }
+
     public static ErrorMessage invalidExpireTime(String commandName) {
         return new ErrorMessage(
                 "ERR invalid expire time in '" + commandName.toLowerCase(Locale.ROOT) + "' command");

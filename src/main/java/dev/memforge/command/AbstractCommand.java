@@ -8,10 +8,21 @@ abstract class AbstractCommand implements Command {
 
     private final String name;
     private final int arity;
+    private final boolean write;
 
     AbstractCommand(String name, int arity) {
+        this(name, arity, false);
+    }
+
+    AbstractCommand(String name, int arity, boolean write) {
         this.name = name;
         this.arity = arity;
+        this.write = write;
+    }
+
+    @Override
+    public final boolean isWrite() {
+        return write;
     }
 
     @Override

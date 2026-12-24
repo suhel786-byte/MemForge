@@ -12,7 +12,7 @@ public final class DelCommand extends AbstractCommand {
     private final Database database;
 
     public DelCommand(Database database) {
-        super("DEL", -2);
+        super("DEL", -2, true);
         this.database = database;
     }
 

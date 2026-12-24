@@ -10,7 +10,7 @@ MemForge: a Redis-compatible in-memory database server in Java 21, built milesto
 
 ## Current status
 
-Phase: M1 to M7 complete. M8 is next.
+Phase: M1 to M8 complete. M9 is next.
 
 | Milestone | Scope | Status |
 |---|---|---|
@@ -22,8 +22,8 @@ Phase: M1 to M7 complete. M8 is next.
 | M5 | Lists, hashes, sets | Done |
 | M6 | TTL and expiration | Done |
 | M7 | Concurrency (event loop) | Done |
-| M8 | AOF persistence | Next |
-| M9 | Recovery and snapshots | Planned |
+| M8 | AOF persistence | Done |
+| M9 | Recovery and snapshots | Next |
 | M10 | Transactions | Planned |
 | M11 | Replication | Planned |
 | M12 | Benchmarking | Planned |
@@ -41,14 +41,14 @@ Weighted by expected effort, not by milestone count. The weights are my estimate
 | M5 Lists, hashes, sets | 10 | 10 |
 | M6 TTL and expiration | 7 | 7 |
 | M7 Concurrency (event loop) | 12 | 12 |
-| M8 AOF persistence | 9 | 0 |
+| M8 AOF persistence | 9 | 9 |
 | M9 Recovery and snapshots | 9 | 0 |
 | M10 Transactions | 6 | 0 |
 | M11 Replication | 9 | 0 |
 | M12 Benchmarking | 11 | 0 |
-| **Total** | **100** | **56** |
+| **Total** | **100** | **65** |
 
-Overall: **56%** (M1 to M7 done; M7 is committed in the commit that follows this edit).
+Overall: **65%** (M1 to M8 done; M8 is committed in the commit that follows this edit).
 
 ## Done
 
@@ -116,6 +116,15 @@ Overall: **56%** (M1 to M7 done; M7 is committed in the commit that follows this
   - Mutation checks: dropping the unsent part of a partial write failed 3 tests, closing at EOF with replies pending failed 1, and removing backpressure initially passed. That exposed a weak assertion (it checked after 500 ms, too early). It now waits up to 2 s for the sender to finish, and the mutation fails the test.
   - Manual `nc` check: both modes returned identical replies for `SET`, `GET`, `EXPIRE`, `QUIT`, with the key expiring after 1 s.
 
+- M8:
+  - `Command.isWrite()` (default false). Eighteen commands are write commands. After a write command succeeds, `CommandDispatcher` appends it to a `WriteLog`. Reads, failed commands and `WRONGTYPE` replies are never logged. A command that changed nothing (for example `DEL` of a missing key) is still logged as received, which replays harmlessly. `SET` and `EXPIRE` are exceptions: they log nothing when they changed nothing.
+  - Time-relative commands are logged as absolute: `EXPIRE`/`PEXPIRE` become `PEXPIREAT key <deadline>` (or `DEL key` when the time is zero or less), and `SET k v [NX|XX] EX|PX n` becomes `SET k v` plus `PEXPIREAT`. Commands do this through `ClientSession.propagateAs(...)` and `propagateNothing()`. New command: `PEXPIREAT key unix-ms` (a time in the past deletes the key).
+  - `persist/AofWriter` (implements `WriteLog`): appends RESP-encoded commands to a file, repeats partial writes, supports `FsyncPolicy` `ALWAYS` (force before the reply), `EVERYSEC` (background thread, only when there were new writes) and `NO` (force only on close). One append call is one unit, so `SET` plus its `PEXPIREAT` stay together.
+  - Failure is sticky: after one failed write or sync, the writer refuses everything until restart (a half-written record must not be followed by more). While the log is failed, the dispatcher refuses write commands with `MISCONF ... write commands are disabled` before they run, and reads keep working. If the write fails after a command ran, the reply is `MISCONF ... applied in memory but not saved`.
+  - `ServerOptions` and `Main`: `[port] [blocking|nio] [--aof <file>] [--appendfsync always|everysec|no]`. Persistence is off by default. `Main` refuses to start on a non-empty log file until M9 can load it. A clean shutdown (SIGTERM, Ctrl+C) closes the log after the servers stop, so every executed command is in it.
+  - Safety net tests: `WriteClassificationTest` forces every command to be classified read or write, checks that read-only commands change nothing and write commands change something. `AofReplayEquivalenceTest` replays a logged script into an empty database at a later time and compares data and absolute deadlines.
+  - Verification: 349 tests pass. Mutation checks (each caught): a write command not marked as a write (2 failures), `SET ... EX` logged with the relative option (7), failed commands logged (2), writes accepted while the log is failed (4), `ALWAYS` not forcing (2). Manual check through `Main` in both modes produced identical files with no relative times.
+
 ## How to build and run
 
 Maven is installed locally at `~/tools/apache-maven-3.9.9/bin/mvn` (not on PATH).
@@ -124,36 +133,38 @@ Maven is installed locally at `~/tools/apache-maven-3.9.9/bin/mvn` (not on PATH)
 ~/tools/apache-maven-3.9.9/bin/mvn test            # build and run tests
 java -cp target/classes dev.memforge.server.Main   # run on port 6380, blocking mode
 java -cp target/classes dev.memforge.server.Main 6380 nio   # event-loop mode
+java -cp target/classes dev.memforge.server.Main 6380 nio --aof data.aof --appendfsync everysec   # with persistence (new file only, until M9)
 echo hello | nc -q1 localhost 6380                 # try it
 ```
 
-## Next up: M8, AOF persistence
+## Next up: M9, recovery and snapshot exploration
 
-Goal (ADR-006): after a mutation succeeds, append it to a file, so M9 can rebuild the data after a restart.
+Goal: start from an existing AOF and get the same data back. Then explore a snapshot format and log rewrite.
 
 Steps:
-1. Decide which commands are mutations, and mark them on the `Command` interface (for example a `isWrite()` flag), so the dispatcher knows what to log without a list in a second place.
-2. Log the request in RESP form after the command succeeds. Rewrite relative TTLs as absolute ones before logging: `EXPIRE k 10` and `SET k v EX 10` must replay to the same deadline, not "10 seconds from restart". `PEXPIREAT` or `SET ... PXAT` style forms may be needed internally.
-3. `AofWriter`: buffered append-only file, with fsync policies `always`, `everysec`, `no`. Decide which thread writes. Both servers run commands on one thread, so the log order equals the execution order, which is the property the log needs.
-4. Decide what happens when the disk write fails (reply with an error, stop accepting writes, or crash).
-5. Configuration: file path and fsync policy via `Main` arguments or system properties.
-6. Tests: log contents for each write command, nothing logged for reads or failed commands (`WRONGTYPE`, wrong arity), absolute TTL conversion with a fake clock, each fsync policy, and a failing writer.
+1. `AofLoader`: read the file with `RespDecoder`, execute each command through the normal dispatcher with logging off, then remove the "refuse non-empty file" check in `Main`.
+2. Truncated tail: a crash can leave half a record at the end. Detect it (the decoder returns "incomplete"), load everything before it, truncate the file to the last complete record, and say so. A malformed record in the middle is a different case: stop with an error and do not guess.
+3. **Loading must not apply expiry** (found while designing M8). Replay runs later than the original commands. A key whose deadline has passed would be deleted by the first command that touches it, and a later `INCR` in the log would then recreate it without a TTL, so it would never expire. `Database` needs a loading mode in which keys are not expired, and `PEXPIREAT` with a time in the past must set the deadline instead of deleting. After loading, expiry is switched on and the sweeper removes what is due.
+4. Tests: round trip (run, stop, load, compare), truncated tail at every byte position of the last record, a corrupt middle record, expiry across a restart with a fake clock (including the `INCR`-after-deadline case above), and loading a large file.
+5. Snapshot exploration: write the whole database in a compact binary or RESP-based format, load it, and measure size and load time against replaying the AOF. Decide whether a snapshot plus the AOF tail is worth building.
+6. AOF rewrite exploration: replace a long log by the shortest command list that reproduces the current data. Decide how it runs without blocking clients (the database is owned by one thread).
 
-Open questions for M8: how a command reports "I did not change anything" (for example `SET ... NX` that did not set, or `DEL` of a missing key) so it is not logged, and what the fsync default should be.
+Open questions for M9: whether snapshot and rewrite are built or only written up (the plan says "exploration"), and what the server does when the log is damaged in the middle.
 
-Known limitations carried forward: `KEYS` blocks all clients while it scans, `APPEND` copies the whole string each time, `COMMAND` returns an empty array, inline commands are rejected, `redis-cli` is not installed here, and the 64 MB per-connection request cap has no test. Both servers listen on all network interfaces and have no authentication, so run them only on a trusted network. A burst of pipelined requests with very large replies can still produce more than 1 MB of queued output before backpressure engages, because the limit is checked between read rounds.
+Known limitations carried forward: `KEYS` blocks all clients while it scans, `APPEND` copies the whole string each time, `COMMAND` returns an empty array, inline commands are rejected, `redis-cli` is not installed here, and the 64 MB per-connection request cap has no test. Both servers listen on all network interfaces and have no authentication. The AOF failure state is sticky until restart, and writes are not batched (one `write` call per write command).
 
-Exit criteria: see [plan.md](plan.md) M8.
+Exit criteria: see [plan.md](plan.md) M9.
 
 ## Decisions
 
-Confirmed by the user on 2026-12-21: base package `dev.memforge`, default port 6380, concurrency plan (ADR-001), and (at M4) building the single command executor now instead of a temporary lock. Still open: test-only Redis client library, and depth of learning notes. ADR-001, 002, 003, 004, 005 and 007 are Accepted (implemented and tested). ADR-006 (AOF) remains Proposed. M7 added ADR-008.
+Confirmed by the user on 2026-12-21: base package `dev.memforge`, default port 6380, concurrency plan (ADR-001), and (at M4) building the single command executor now instead of a temporary lock. Still open: test-only Redis client library, and depth of learning notes. ADR-001 to ADR-008 are all Accepted. Loading and rewrite (the remaining parts of ADR-006) are M9.
 
 ## Log
 
 | Date | Entry |
 |---|---|
 | 2026-12-21 | Architecture discussed. Plan and progress documents created. |
+| 2026-12-21 | M8 finished: AOF writer, fsync policies, absolute-time logging, failure handling. 349 tests pass. |
 | 2026-12-21 | M7 finished: NIO event-loop server, shared integration suite for both servers. 296 tests pass. |
 | 2026-12-21 | M6 finished: TTL commands, lazy and active expiry, exact DBSIZE/KEYS. 255 tests pass. |
 | 2026-12-21 | M5 finished: lists, hashes, sets, TYPE, typed lookup with WRONGTYPE. 200 tests pass. |

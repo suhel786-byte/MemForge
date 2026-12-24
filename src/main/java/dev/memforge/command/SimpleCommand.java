@@ -15,12 +15,24 @@ final class SimpleCommand implements Command {
 
     private final String name;
     private final int arity;
+    private final boolean write;
     private final Body body;
 
+    /** A read-only command. */
     SimpleCommand(String name, int arity, Body body) {
+        this(name, arity, false, body);
+    }
+
+    SimpleCommand(String name, int arity, boolean write, Body body) {
         this.name = name;
         this.arity = arity;
+        this.write = write;
         this.body = Objects.requireNonNull(body);
+    }
+
+    @Override
+    public boolean isWrite() {
+        return write;
     }
 
     @Override

@@ -50,7 +50,7 @@ class CommandRegistryTest {
             "LPUSH", "RPUSH", "LPOP", "RPOP", "LLEN", "LRANGE",
             "HSET", "HGET", "HDEL", "HGETALL", "HLEN", "HEXISTS",
             "SADD", "SREM", "SISMEMBER", "SMEMBERS", "SCARD",
-            "EXPIRE", "PEXPIRE", "TTL", "PTTL", "PERSIST"
+            "EXPIRE", "PEXPIRE", "PEXPIREAT", "TTL", "PTTL", "PERSIST"
         };
         for (String name : names) {
             assertTrue(registry.lookup(name).isPresent(), name);

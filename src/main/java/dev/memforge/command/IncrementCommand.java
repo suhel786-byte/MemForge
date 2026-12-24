@@ -19,7 +19,7 @@ public final class IncrementCommand extends AbstractCommand {
     private final long delta;
 
     private IncrementCommand(String name, long delta, Database database) {
-        super(name, 2);
+        super(name, 2, true);
         this.delta = delta;
         this.database = database;
     }

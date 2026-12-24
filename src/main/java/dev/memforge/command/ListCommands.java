@@ -22,10 +22,10 @@ final class ListCommands {
     }
 
     void registerWith(CommandRegistry registry) {
-        registry.register(new SimpleCommand("LPUSH", -3, (s, a) -> push(a, true)));
-        registry.register(new SimpleCommand("RPUSH", -3, (s, a) -> push(a, false)));
-        registry.register(new SimpleCommand("LPOP", -2, (s, a) -> pop("LPOP", a, true)));
-        registry.register(new SimpleCommand("RPOP", -2, (s, a) -> pop("RPOP", a, false)));
+        registry.register(new SimpleCommand("LPUSH", -3, true, (s, a) -> push(a, true)));
+        registry.register(new SimpleCommand("RPUSH", -3, true, (s, a) -> push(a, false)));
+        registry.register(new SimpleCommand("LPOP", -2, true, (s, a) -> pop("LPOP", a, true)));
+        registry.register(new SimpleCommand("RPOP", -2, true, (s, a) -> pop("RPOP", a, false)));
         registry.register(new SimpleCommand("LLEN", 2, (s, a) -> length(a)));
         registry.register(new SimpleCommand("LRANGE", 4, (s, a) -> range(a)));
     }

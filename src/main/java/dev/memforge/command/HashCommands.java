@@ -21,9 +21,9 @@ final class HashCommands {
     }
 
     void registerWith(CommandRegistry registry) {
-        registry.register(new SimpleCommand("HSET", -4, (s, a) -> set(a)));
+        registry.register(new SimpleCommand("HSET", -4, true, (s, a) -> set(a)));
         registry.register(new SimpleCommand("HGET", 3, (s, a) -> get(a)));
-        registry.register(new SimpleCommand("HDEL", -3, (s, a) -> delete(a)));
+        registry.register(new SimpleCommand("HDEL", -3, true, (s, a) -> delete(a)));
         registry.register(new SimpleCommand("HGETALL", 2, (s, a) -> getAll(a)));
         registry.register(new SimpleCommand("HLEN", 2, (s, a) -> length(a)));
         registry.register(new SimpleCommand("HEXISTS", 3, (s, a) -> exists(a)));

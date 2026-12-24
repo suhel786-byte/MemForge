@@ -105,15 +105,31 @@ Status: Accepted
 
 ## ADR-006: AOF design
 
-Status: Proposed
+Status: Accepted for writing (M8). Loading and rewrite are M9.
 
 **Problem.** In-memory data is lost on restart.
 
-**Decision.** After a mutation succeeds, append its RESP form to the AOF. On startup, replay the file through the normal command dispatcher. Offer `fsync` policies `always`, `everysec`, `no`. Log relative TTLs as absolute timestamps. Tolerate a truncated final record on replay.
+**Decision.**
+- After a write command succeeds, append it to the file in RESP form. Replay later runs the file through the normal dispatcher.
+- A command is a write if `Command.isWrite()` says so. The default is the request as received. A command can say what to log instead (`ClientSession.propagateAs`) or that there is nothing to log (`propagateNothing`).
+- Relative times are logged as absolute: `EXPIRE`/`PEXPIRE` and `SET ... EX|PX` become `PEXPIREAT`. This adds the command `PEXPIREAT`.
+- One request's records are appended as one unit.
+- `fsync` policies `always`, `everysec` (default) and `no`. Persistence is opt-in with `--aof <file>`.
+- The log is written on the thread that runs commands, so file order equals execution order.
+- Failure is sticky. After a failed write or sync, write commands are refused with `MISCONF` before they run, reads keep working, and recovery is a restart.
 
-**Alternatives.** Snapshot only: simpler, but loses data since the last snapshot. A custom binary log: smaller, but replay needs separate code. Both snapshot and rewrite are explored at M9.
+**Alternatives.**
+- Snapshot only: simpler, but loses all writes since the last snapshot. Explored in M9 as a complement.
+- A custom binary log: smaller, but replay would need a second code path.
+- Log only commands that changed something (as Redis does with its dirty counter): a smaller file, but needs every command to report a change. Logging as received is correct because replay reaches the same state. `SET` and `EXPIRE`, which have the most complex arguments, do report.
+- Retry after a failed write: a failed write may leave half a record, and a later record would then corrupt the file.
+- Write on a separate thread: moves disk latency off the command thread, but then file order needs extra care and the reply could precede the write.
 
-**Consequences.** Replay reuses the command code path. The log grows without bound until a rewrite is implemented.
+**Consequences.**
+- Reads and failed commands never reach the file. A forgotten `isWrite()` would silently lose data, so `WriteClassificationTest` makes every command declare itself.
+- `fsync always` and the file write run on the command thread and block all clients while they run. The M12 benchmark will measure the cost.
+- If the write fails after the command ran, the change exists only in memory and the client is told so.
+- Loading has a trap that M9 must handle: replay runs later than the original commands, so deadlines in the log may already have passed. Expiry must be off during loading, or a later command could recreate a key without its TTL.
 
 ---
 

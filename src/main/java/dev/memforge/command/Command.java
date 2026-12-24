@@ -23,4 +23,12 @@ public interface Command {
      * @param args the arguments after the command name. {@code args.get(0)} is the first argument.
      */
     RespValue execute(ClientSession session, List<BulkString> args);
+
+    /**
+     * True if the command can change the data. After a write command succeeds, the dispatcher
+     * records it in the {@link WriteLog}. A command that is not marked here is never persisted.
+     */
+    default boolean isWrite() {
+        return false;
+    }
 }

@@ -22,7 +22,7 @@ public final class SetCommand extends AbstractCommand {
     private final Database database;
 
     public SetCommand(Database database) {
-        super("SET", -3);
+        super("SET", -3, true);
         this.database = database;
     }
 
@@ -88,6 +88,7 @@ public final class SetCommand extends AbstractCommand {
 
         boolean exists = database.contains(key);
         if ((onlyIfAbsent && exists) || (onlyIfPresent && !exists)) {
+            session.propagateNothing(); // nothing changed, so nothing to log
             return Null.INSTANCE;
         }
         database.put(key, new StringValue(value));
@@ -95,6 +96,12 @@ public final class SetCommand extends AbstractCommand {
         if (deadline.isPresent()) {
             database.setExpiry(key, deadline.getAsLong());
         }
+
+        // Log the outcome, not the options: NX/XX already held, and EX/PX become an absolute time.
+        List<BulkString> set = List.of(BulkString.of("SET"), args.get(0), args.get(1));
+        session.propagateAs(deadline.isPresent()
+                ? List.of(set, ExpireCommands.pexpireat(args.get(0), deadline.getAsLong()))
+                : List.of(set));
         return new SimpleString("OK");
     }
 }

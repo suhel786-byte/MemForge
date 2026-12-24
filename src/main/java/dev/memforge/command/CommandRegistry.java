@@ -58,6 +58,11 @@ public final class CommandRegistry {
         return Optional.ofNullable(commands.get(normalize(name)));
     }
 
+    /** The names of all registered commands, upper-case. */
+    public java.util.Set<String> names() {
+        return java.util.Collections.unmodifiableSet(commands.keySet());
+    }
+
     public int size() {
         return commands.size();
     }

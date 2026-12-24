@@ -19,8 +19,8 @@ final class SetCommands {
     }
 
     void registerWith(CommandRegistry registry) {
-        registry.register(new SimpleCommand("SADD", -3, (s, a) -> add(a)));
-        registry.register(new SimpleCommand("SREM", -3, (s, a) -> remove(a)));
+        registry.register(new SimpleCommand("SADD", -3, true, (s, a) -> add(a)));
+        registry.register(new SimpleCommand("SREM", -3, true, (s, a) -> remove(a)));
         registry.register(new SimpleCommand("SISMEMBER", 3, (s, a) -> isMember(a)));
         registry.register(new SimpleCommand("SMEMBERS", 2, (s, a) -> members(a)));
         registry.register(new SimpleCommand("SCARD", 2, (s, a) -> cardinality(a)));

@@ -16,7 +16,7 @@ public final class FlushallCommand extends AbstractCommand {
     private final Database database;
 
     public FlushallCommand(Database database) {
-        super("FLUSHALL", -1);
+        super("FLUSHALL", -1, true);
         this.database = database;
     }
 
